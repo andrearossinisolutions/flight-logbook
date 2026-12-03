@@ -1,10 +1,21 @@
 [
   {
+    "version": "1.38.0",
+    "date": "2026-12-03",
+    "commits": [
+      {
+        "hash": "9fa3a63",
+        "date": "2026-12-03",
+        "subject": "Improved weather summaries and flight categories"
+      }
+    ]
+  },
+  {
     "version": "1.37.1",
     "date": "2026-12-03",
     "commits": [
       {
-        "hash": "a9963f9",
+        "hash": "cf41723",
         "date": "2026-12-03",
         "subject": "Fixed monthly report email spacing"
       }

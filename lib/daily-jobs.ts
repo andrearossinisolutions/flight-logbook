@@ -208,7 +208,8 @@ export function buildDailyDigestEmail(args: {
             ? `\n  Previsioni ${forecast.placeLabel}: ${forecast.day.weatherEmoji} ${forecast.day.weatherText}, ` +
               `vento ${forecast.day.windSpeed} km/h (raff. ${forecast.day.windGusts}), ` +
               `VFR: ${forecast.day.vfrLabel}` +
-              (forecast.day.vfrReasons !== "Nessuna criticità" ? ` (${forecast.day.vfrReasons})` : "")
+              (forecast.day.vfrReasons !== "Nessuna criticità" ? ` (${forecast.day.vfrReasons})` : "") +
+              (forecast.day.vfrVisibilityInfo ? `\n  ${forecast.day.vfrVisibilityInfo}` : "")
             : "";
           const briefingLinkText = `${forecastText}\n  Briefing Meteo: ${briefingUrl}`;
 
@@ -323,6 +324,7 @@ export function buildDailyDigestEmail(args: {
                   ${escapeHtml(forecast.day.weatherText)} · ${forecast.day.tempMin}°C / ${forecast.day.tempMax}°C<br />
                   Vento ${forecast.day.windSpeed} km/h (raffiche ${forecast.day.windGusts} km/h) · Precipitazioni ${forecast.day.precipSum} mm (${forecast.day.precipProb}%)<br />
                   <strong>Volabilità:</strong> <span style="color: ${forecast.day.vfrColor}; font-weight: 800;">${forecast.day.vfrLabel}</span>
+                  ${forecast.day.vfrVisibilityInfo ? `<br /><span style="font-size: 12px; color: #4c5f76;">${escapeHtml(forecast.day.vfrVisibilityInfo)}</span>` : ""}
                   ${
                     forecast.day.vfrReasons !== "Nessuna criticità"
                       ? `<br /><span style="font-size: 12px; color: #b45309; font-weight: bold;">⚠️ ${escapeHtml(forecast.day.vfrReasons)}</span>`
@@ -1368,19 +1370,36 @@ function weatherCodeToText(code: number): { text: string; emoji: string } {
   return { text: "Variabile", emoji: "⛅" };
 }
 
+function visibilityCategory(visibilityM: number): string {
+  if (visibilityM < 2500) return "Sconsigliato";
+  if (visibilityM <= 5000) return "Marginale";
+  if (visibilityM <= 10000) return "Buona";
+  return "Ottima";
+}
+
+function isPrecipitationWeatherCode(code: number): boolean {
+  return (code >= 51 && code <= 82) || (code >= 85 && code <= 86) || (code >= 95 && code <= 99);
+}
+
 function calculateVfrIndex(params: {
   windSpeedMaxKm: number;
   windGustsMaxKm: number;
   precipSumMm: number;
   precipProbMax: number;
   weatherCode: number;
+  visibilityMinM?: number | null;
+  daytimeVisibility?: Array<{ time: string; visibility: number }>;
 }) {
-  const { windSpeedMaxKm, windGustsMaxKm, precipSumMm, precipProbMax, weatherCode } = params;
+  const { windSpeedMaxKm, windGustsMaxKm, precipSumMm, precipProbMax, weatherCode, visibilityMinM, daytimeVisibility = [] } = params;
   const windSpeedKt = windSpeedMaxKm / 1.852;
   const windGustsKt = windGustsMaxKm / 1.852;
 
   let score = 100;
   let reasons: string[] = [];
+  let visibilityInfo: string | null = null;
+  let visibilityNotFlyable = false;
+  let partialLowVisibility = false;
+  let rainNotFlyable = false;
 
   // Per aerei leggeri e ultraleggeri la pioggia non è accettabile: con pioggia
   // probabile il volo è sconsigliato, con rischio pioggia al massimo marginale.
@@ -1395,14 +1414,17 @@ function calculateVfrIndex(params: {
     score -= 60;
     maxScore = Math.min(maxScore, 30);
     reasons.push("Pioggia abbondante / temporali");
+    rainNotFlyable = true;
   } else if (isRainCode || precipSumMm > 1 || precipProbMax >= 70) {
     score -= 50;
     maxScore = Math.min(maxScore, 30);
     reasons.push("Pioggia");
+    rainNotFlyable = isRainCode || precipSumMm > 0.1;
   } else if (precipSumMm > 0.1 || precipProbMax > 40) {
     score -= 30;
     maxScore = Math.min(maxScore, 65);
     reasons.push("Rischio pioggia");
+    rainNotFlyable = precipSumMm > 0.1;
   } else if (precipProbMax > 20) {
     score -= 10;
     maxScore = Math.min(maxScore, 65);
@@ -1417,10 +1439,65 @@ function calculateVfrIndex(params: {
     reasons.push("Vento moderato");
   }
 
-  if (weatherCode === 45 || weatherCode === 48) {
+  if (visibilityMinM != null) {
+    if (visibilityMinM < 2500) {
+      const sortedVisibility = [...daytimeVisibility].sort((a, b) => a.time.localeCompare(b.time));
+      const hasCoverage = sortedVisibility.length >= 10;
+      const hourlyIntervals = sortedVisibility.slice(0, -1).map((hour, index) => {
+        const nextHour = sortedVisibility[index + 1];
+        const hourIndex = Number(hour.time.slice(11, 13));
+        const isContinuous = nextHour.time.slice(0, 10) === hour.time.slice(0, 10) &&
+          Number(nextHour.time.slice(11, 13)) === hourIndex + 1;
+        return {
+          isContinuous,
+          lowVisibility: isContinuous && hour.visibility < 2500 && nextHour.visibility < 2500,
+          flyableVisibility: isContinuous && hour.visibility >= 2500 && nextHour.visibility >= 2500,
+        };
+      });
+      let lowVisibilityHours = 0;
+      let recoveryHours = 0;
+      let maxRecoveryHours = 0;
+      for (const interval of hourlyIntervals) {
+        if (!interval.isContinuous) {
+          recoveryHours = 0;
+        }
+        if (interval.lowVisibility) {
+          lowVisibilityHours += 1;
+          recoveryHours = 0;
+        } else if (interval.flyableVisibility && interval.isContinuous) {
+          recoveryHours += 1;
+          maxRecoveryHours = Math.max(maxRecoveryHours, recoveryHours);
+        } else {
+          recoveryHours = 0;
+        }
+      }
+      const hasFourHourRecovery = maxRecoveryHours >= 4;
+      // The daytime window is 12 elapsed hours (07:00–19:00), despite having 13 hourly samples.
+      // Count only intervals whose endpoints are both in the same visibility band, matching the displayed timeline.
+      // Thus red samples 07:00–13:00 count six intervals; the transition to a marginal 14:00 sample is excluded.
+      partialLowVisibility = hasCoverage && lowVisibilityHours <= 6 && hasFourHourRecovery;
+      visibilityNotFlyable = !partialLowVisibility;
+      if (partialLowVisibility) {
+        maxScore = Math.min(maxScore, 65);
+        reasons.push("Visibilità sotto 2.500 m in alcune fasce");
+      } else {
+        reasons.push(`Visibilità ${Math.round(visibilityMinM)} m`);
+      }
+    } else if (visibilityMinM <= 5000) {
+      maxScore = Math.min(maxScore, 65);
+      reasons.push(`Visibilità marginale (${(visibilityMinM / 1000).toFixed(1)} km)`);
+    } else if (visibilityMinM <= 10000) {
+      maxScore = Math.min(maxScore, 89);
+      visibilityInfo = `Visibilità buona (${(visibilityMinM / 1000).toFixed(1)} km)`;
+    } else {
+      visibilityInfo = "Visibilità ottima";
+    }
+  } else if (weatherCode === 45 || weatherCode === 48) {
     score -= 40;
     reasons.push("Nebbia");
-  } else if (weatherCode === 3) {
+  }
+
+  if (weatherCode === 3) {
     score -= 5;
   }
 
@@ -1428,7 +1505,10 @@ function calculateVfrIndex(params: {
 
   let label = "Ottimo 🟢";
   let color = "#16a34a";
-  if (score < 40) {
+  if (rainNotFlyable || visibilityNotFlyable) {
+    label = "Sconsigliato 🔴";
+    color = "#dc2626";
+  } else if (score < 40) {
     label = "Sconsigliato 🔴";
     color = "#dc2626";
   } else if (score < 70) {
@@ -1444,6 +1524,7 @@ function calculateVfrIndex(params: {
     color,
     score,
     reasons: reasons.length > 0 ? reasons.join(", ") : "Nessuna criticità",
+    visibilityInfo,
   };
 }
 
@@ -1453,7 +1534,7 @@ export async function fetchWeekendWeather(
   dates: { friday: Date; saturday: Date; sunday: Date }
 ) {
   try {
-    const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&daily=temperature_2m_max,temperature_2m_min,precipitation_sum,precipitation_probability_max,wind_speed_10m_max,wind_gusts_10m_max,weather_code&timezone=Europe/Rome`;
+    const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&daily=temperature_2m_max,temperature_2m_min,precipitation_sum,precipitation_probability_max,wind_speed_10m_max,wind_gusts_10m_max,weather_code&hourly=visibility&timezone=Europe%2FRome`;
     const res = await fetch(url, { cache: "no-store" });
     if (!res.ok) return null;
     const data = await res.json();
@@ -1476,14 +1557,53 @@ export async function fetchWeekendWeather(
         const windSpeed = data.daily.wind_speed_10m_max[idx] ?? 0;
         const windGusts = data.daily.wind_gusts_10m_max[idx] ?? 0;
         const code = data.daily.weather_code[idx] ?? 0;
+        const daytimeVisibility: Array<{ time: string; hourIndex: number; visibility: number }> = (data.hourly?.time ?? [])
+          .map((time: string, hourIdx: number) => ({
+            time,
+            hourIndex: hourIdx,
+            visibility: data.hourly.visibility?.[hourIdx],
+          }))
+          .filter((hour: { time: string; hourIndex: number; visibility: number | null | undefined }): hour is { time: string; hourIndex: number; visibility: number } =>
+            hour.time.startsWith(dateStr) && Number(hour.time.slice(11, 13)) >= 7 && Number(hour.time.slice(11, 13)) <= 19 && hour.visibility != null
+          );
+        const visibilityMinM = daytimeVisibility.length > 0
+          ? Math.min(...daytimeVisibility.map(({ visibility }: { visibility: number }) => visibility))
+          : null;
+        const visibilityPeriods = daytimeVisibility.reduce<Array<{ category: string; start: string; end: string; sum: number; count: number; lastHourIndex: number }>>((periods, hour) => {
+          const category = visibilityCategory(hour.visibility);
+          const time = hour.time.slice(11, 16);
+          const lastPeriod = periods[periods.length - 1];
+
+          if (lastPeriod?.category === category && hour.hourIndex === lastPeriod.lastHourIndex + 1) {
+            lastPeriod.end = time;
+            lastPeriod.sum += hour.visibility;
+            lastPeriod.count += 1;
+            lastPeriod.lastHourIndex = hour.hourIndex;
+          } else {
+            periods.push({ category, start: time, end: time, sum: hour.visibility, count: 1, lastHourIndex: hour.hourIndex });
+          }
+          return periods;
+        }, []);
+        const visibilityTimeline = visibilityPeriods.map(({ category, start, end, sum, count }) => ({
+          category,
+          start,
+          end,
+          averageVisibilityM: Math.round(sum / count),
+        }));
 
         const wInfo = weatherCodeToText(code);
+        const lowVisibility = visibilityMinM != null && visibilityMinM < 2500;
+        const visibilityIndicatesFog = lowVisibility && !isPrecipitationWeatherCode(code);
+        const weatherText = visibilityIndicatesFog ? "Nebbia" : wInfo.text;
+        const weatherEmoji = visibilityIndicatesFog ? "🌫️" : wInfo.emoji;
         const vfr = calculateVfrIndex({
           windSpeedMaxKm: windSpeed,
           windGustsMaxKm: windGusts,
           precipSumMm: precipSum,
           precipProbMax: precipProb,
           weatherCode: code,
+          visibilityMinM,
+          daytimeVisibility: daytimeVisibility.map(({ time, visibility }) => ({ time, visibility })),
         });
 
         result[dayName] = {
@@ -1494,12 +1614,15 @@ export async function fetchWeekendWeather(
           precipProb,
           windSpeed: Math.round(windSpeed),
           windGusts: Math.round(windGusts),
-          weatherText: wInfo.text,
-          weatherEmoji: wInfo.emoji,
+          visibilityMinM,
+          visibilityTimeline,
+          weatherText,
+          weatherEmoji,
           vfrLabel: vfr.label,
           vfrColor: vfr.color,
           vfrScore: vfr.score,
           vfrReasons: vfr.reasons,
+          vfrVisibilityInfo: vfr.visibilityInfo,
         };
       }
     }
@@ -1529,13 +1652,16 @@ function buildWeekendWeatherDigestEmail(args: {
   // Fallback testo semplice
   let text = `Bollettino Meteo del Weekend (100km da ${baseIcao.toUpperCase()})\n\n`;
   if (baseWeather.friday) {
-    text += `Venerdì: ${baseWeather.friday.weatherEmoji} ${baseWeather.friday.weatherText}, VFR: ${baseWeather.friday.vfrLabel}\n`;
+    text += `Venerdì: ${baseWeather.friday.weatherEmoji} ${baseWeather.friday.weatherText}, VFR: ${baseWeather.friday.vfrLabel}` +
+      (baseWeather.friday.vfrVisibilityInfo ? `\n  ${baseWeather.friday.vfrVisibilityInfo}` : "") + "\n";
   }
   if (baseWeather.saturday) {
-    text += `Sabato: ${baseWeather.saturday.weatherEmoji} ${baseWeather.saturday.weatherText}, VFR: ${baseWeather.saturday.vfrLabel}\n`;
+    text += `Sabato: ${baseWeather.saturday.weatherEmoji} ${baseWeather.saturday.weatherText}, VFR: ${baseWeather.saturday.vfrLabel}` +
+      (baseWeather.saturday.vfrVisibilityInfo ? `\n  ${baseWeather.saturday.vfrVisibilityInfo}` : "") + "\n";
   }
   if (baseWeather.sunday) {
-    text += `Domenica: ${baseWeather.sunday.weatherEmoji} ${baseWeather.sunday.weatherText}, VFR: ${baseWeather.sunday.vfrLabel}\n`;
+    text += `Domenica: ${baseWeather.sunday.weatherEmoji} ${baseWeather.sunday.weatherText}, VFR: ${baseWeather.sunday.vfrLabel}` +
+      (baseWeather.sunday.vfrVisibilityInfo ? `\n  ${baseWeather.sunday.vfrVisibilityInfo}` : "") + "\n";
   }
 
   const formatDayHtml = (dayKey: string, dayLabel: string, data: any) => {
@@ -1555,6 +1681,7 @@ function buildWeekendWeatherDigestEmail(args: {
           <strong>Vento:</strong> ${data.windSpeed} km/h (Raffiche a ${data.windGusts} km/h)<br />
           <strong>Precipitazioni:</strong> ${data.precipSum} mm (Probabilità: ${data.precipProb}%)<br />
           <strong>Indice Volo VFR:</strong> <span style="color: ${data.vfrColor}; font-weight: bold;">${data.vfrLabel}</span>
+          ${data.vfrVisibilityInfo ? `<br /><span style="font-size: 12px; color: #4b5563;">${escapeHtml(data.vfrVisibilityInfo)}</span>` : ""}
           ${
             data.vfrReasons !== "Nessuna criticità"
               ? `<br /><span style="font-size: 12px; color: #b45309; font-weight: bold;">⚠️ Nota: ${data.vfrReasons}</span>`

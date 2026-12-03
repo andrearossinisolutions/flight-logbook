@@ -1091,7 +1091,7 @@ export default async function BriefingPage({
                 <div key={idx} className="swll-card">
                   <div className="swll-img-container">
                     <img 
-                      src={chart.url} 
+                      src={`${chart.url}?v=${chart.cacheKey}`}
                       alt={chart.label} 
                       className="swll-img"
                       loading="lazy"

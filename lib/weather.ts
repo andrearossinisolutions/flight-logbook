@@ -118,28 +118,28 @@ export function getFltCatStyle(cat: string): FltCatStyle {
   switch (cat?.toUpperCase()) {
     case "VFR":
       return {
-        label: "VFR (Visual Flight Rules)",
+        label: "VFR",
         bg: "rgba(22, 163, 74, 0.1)",
         color: "#16a34a",
         border: "1px solid rgba(22, 163, 74, 0.3)",
       };
     case "MVFR":
       return {
-        label: "MVFR (Marginal VFR)",
+        label: "MVFR",
         bg: "rgba(37, 99, 235, 0.1)",
         color: "#2563eb",
         border: "1px solid rgba(37, 99, 235, 0.3)",
       };
     case "IFR":
       return {
-        label: "IFR (Instrument Flight Rules)",
+        label: "IFR",
         bg: "rgba(220, 38, 38, 0.1)",
         color: "#dc2626",
         border: "1px solid rgba(220, 38, 38, 0.3)",
       };
     case "LIFR":
       return {
-        label: "LIFR (Low IFR)",
+        label: "LIFR",
         bg: "rgba(147, 51, 234, 0.1)",
         color: "#9333ea",
         border: "1px solid rgba(147, 51, 234, 0.3)",
@@ -269,78 +269,119 @@ export function formatVisibilityKm(vis: string | number | undefined | null): { p
 
 export function decodeWeatherString(wx: string | undefined | null): string {
   if (!wx) return "Nessun fenomeno significativo";
-  
-  const translations: { [key: string]: string } = {
-    // Intensity / Proximity
-    "+": "Forte ",
-    "-": "Leggera ",
-    "VC": "Nelle vicinanze di ",
-    
-    // Descriptor
-    "MI": "sottile",
-    "BC": "banchi di",
-    "PR": "parziale",
-    "DR": "scaccianieve basso",
-    "BL": "scaccianieve alto",
-    "SH": "rovesci di",
-    "TS": "temporale con",
-    "FZ": "soprafuso/congelantesi",
-    
-    // Precipitation
-    "DZ": "pioviggine",
-    "RA": "pioggia",
-    "SN": "neve",
-    "SG": "granelli di neve",
-    "IC": "aghi di ghiaccio",
-    "PL": "granelli di ghiaccio",
-    "GR": "grandine",
-    "GS": "graupel / piccola grandine",
-    "UP": "precipitazione sconosciuta",
-    
-    // Obscuration
-    "BR": "foschia",
-    "FG": "nebbia",
-    "FU": "fumo",
-    "VA": "cenere vulcanica",
-    "DU": "polvere",
-    "SA": "sabbia",
-    "HZ": "caligine (haze)",
-    "PY": "spruzzi d'acqua",
-    
-    // Other
-    "PO": "vortici di polvere",
-    "SQ": "colpi di vento",
-    "FC": "tromba d'aria",
-    "SS": "tempesta di sabbia",
-    "DS": "tempesta di polvere",
+
+  const translations: Record<string, string> = {
+    DZ: "pioviggine",
+    RA: "pioggia",
+    SN: "neve",
+    SG: "granelli di neve",
+    IC: "cristalli di ghiaccio",
+    PL: "granuli di ghiaccio",
+    GR: "grandine",
+    GS: "neve tonda o piccola grandine",
+    UP: "precipitazione sconosciuta",
+    BR: "foschia",
+    FG: "nebbia",
+    FU: "fumo",
+    VA: "cenere vulcanica",
+    DU: "polvere",
+    SA: "sabbia",
+    HZ: "caligine",
+    PY: "spruzzi d’acqua",
+    PO: "vortici di polvere o sabbia",
+    SQ: "raffiche improvvise e intense",
+    FC: "nube a imbuto",
+    SS: "tempesta di sabbia",
+    DS: "tempesta di polvere",
   };
 
-  let decoded = "";
-  let remaining = wx.trim().toUpperCase();
+  const decodeGroup = (group: string): string => {
+    const normalizedGroup = group.toUpperCase();
+    const fixedTranslations: Record<string, string> = {
+      FZFG: "nebbia congelata",
+      PRFG: "nebbia parziale",
+      VCFG: "nebbia nelle vicinanze",
+      VCSH: "rovesci nelle vicinanze",
+      VCTS: "temporale nelle vicinanze",
+    };
+    if (fixedTranslations[normalizedGroup]) return fixedTranslations[normalizedGroup];
 
-  // Controlla intensità
-  if (remaining.startsWith("+")) {
-    decoded += "Forte ";
-    remaining = remaining.substring(1);
-  } else if (remaining.startsWith("-")) {
-    decoded += "Leggera ";
-    remaining = remaining.substring(1);
-  } else if (remaining.startsWith("VC")) {
-    decoded += "Nelle vicinanze di ";
-    remaining = remaining.substring(2);
-  }
+    let remaining = normalizedGroup;
+    let intensity: "forte" | "debole" | undefined;
+    let vicinity = false;
 
-  // Se rimangono codici di 2 o 4 lettere, li mappiamo
-  const tokens: string[] = [];
-  while (remaining.length >= 2) {
-    tokens.push(remaining.substring(0, 2));
-    remaining = remaining.substring(2);
-  }
+    if (remaining.startsWith("+")) {
+      intensity = "forte";
+      remaining = remaining.slice(1);
+    } else if (remaining.startsWith("-")) {
+      intensity = "debole";
+      remaining = remaining.slice(1);
+    } else if (remaining.startsWith("VC")) {
+      vicinity = true;
+      remaining = remaining.slice(2);
+    }
 
-  const translatedTokens = tokens.map(token => translations[token] || token);
-  decoded += translatedTokens.join(" ");
+    // Eccezioni e combinazioni in cui la traduzione letterale dei singoli codici
+    // produce una frase fuorviante o grammaticalmente scorretta.
+    if (remaining === "FC" && intensity === "forte") return "tornado o tromba marina";
 
-  return `${decoded.trim()} (${wx})`;
+    let descriptor = "";
+    const descriptorCodes = ["MI", "BC", "PR", "DR", "BL", "SH", "TS", "FZ"] as const;
+    for (const code of descriptorCodes) {
+      if (remaining.startsWith(code)) {
+        descriptor = code;
+        remaining = remaining.slice(2);
+        break;
+      }
+    }
+
+    const phenomena: string[] = [];
+    while (remaining.length >= 2) {
+      const code = remaining.slice(0, 2);
+      phenomena.push(translations[code] || code);
+      remaining = remaining.slice(2);
+    }
+    if (remaining) phenomena.push(remaining);
+
+    const rawPhenomena = group.replace(/^[+\-]?/, "").toUpperCase();
+    const rawBase = rawPhenomena.slice(descriptor ? 2 : 0);
+    let phrase: string;
+
+    if (descriptor === "DR" || descriptor === "BL") {
+      const isLow = descriptor === "DR";
+      const transport = isLow ? "trasportata vicino al suolo" : "sollevata dal vento";
+      const material = rawBase === "SN" ? "neve" : rawBase === "DU" ? "polvere" : rawBase === "SA" ? "sabbia" : phenomena.join(" e ");
+      phrase = `${material} ${transport}`;
+    } else if (descriptor === "SH") {
+      phrase = phenomena.length ? `rovesci di ${phenomena.join(" e ")}` : "rovesci";
+      if (intensity) phrase += intensity === "forte" ? " forti" : " deboli";
+    } else if (descriptor === "TS") {
+      if (phenomena.length > 1 && intensity) {
+        const precipitationIntensity = intensity === "forte" ? "forti" : "deboli";
+        phrase = `temporale con precipitazioni ${precipitationIntensity}: ${phenomena.join(" e ")}`;
+      } else {
+        phrase = phenomena.length ? `temporale con ${phenomena.join(" e ")}` : "temporale";
+        if (intensity && phenomena.length) phrase += intensity === "forte" ? " forte" : " debole";
+      }
+    } else if (descriptor === "FZ") {
+      phrase = `${phenomena.join(" e ")} congelante`;
+      if (intensity) phrase = `${phrase} ${intensity}`;
+    } else if (descriptor === "MI" || descriptor === "BC" || descriptor === "PR") {
+      const prefix = descriptor === "MI" ? "bassa" : descriptor === "BC" ? "a banchi" : "parziale";
+      phrase = phenomena.length ? `${phenomena.join(" e ")} ${prefix}` : prefix;
+      if (intensity) phrase = `${phrase} ${intensity}`;
+    } else {
+      phrase = phenomena.join(" e ");
+      if (intensity) phrase += ` ${intensity}`;
+    }
+
+    if (vicinity) phrase += " nelle vicinanze";
+    return phrase || group;
+  };
+
+  const normalized = wx.trim().toUpperCase();
+  const decoded = normalized.split(/\s+/).map(decodeGroup).join("; ");
+  return `${decoded.charAt(0).toUpperCase()}${decoded.slice(1)} (${wx})`;
 }
 
 export interface AirportCoords {
@@ -854,15 +895,17 @@ export interface SwllChart {
   url: string;
   date: Date;
   label: string;
+  cacheKey: number;
 }
 
 export async function fetchSwllCharts(): Promise<SwllChart[]> {
   try {
     const res = await fetch("https://www.deskaeronautico.it/carte-meteo/", {
       headers: {
-        "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+        "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+        "Cache-Control": "no-cache"
       },
-      next: { revalidate: 1800 } // cache per 30 minuti
+      cache: "no-store"
     });
 
     if (!res.ok) {
@@ -883,7 +926,7 @@ export async function fetchSwllCharts(): Promise<SwllChart[]> {
     const parsed = uniqueUrls.map((url) => {
       const match = url.match(/SWLL_([0-9]{2})([0-9]{2})00_[a-z0-9]{4}\.png/);
       if (!match) {
-        return { url, date: new Date(0), label: "Ora Sconosciuta" };
+        return { url, date: new Date(0), label: "Ora Sconosciuta", cacheKey: Date.now() };
       }
       const day = parseInt(match[1], 10);
       const hour = parseInt(match[2], 10);
@@ -922,7 +965,7 @@ export async function fetchSwllCharts(): Promise<SwllChart[]> {
 
       const label = `Carta del ${localTimeStr} LT - ${hour.toString().padStart(2, "0")}:00 UTC`;
 
-      return { url, date, label };
+      return { url, date, label, cacheKey: Date.now() };
     });
 
     // Ordina cronologicamente
