@@ -1,5 +1,16 @@
 [
   {
+    "version": "1.37.1",
+    "date": "2026-12-03",
+    "commits": [
+      {
+        "hash": "a9963f9",
+        "date": "2026-12-03",
+        "subject": "Fixed monthly report email spacing"
+      }
+    ]
+  },
+  {
     "version": "1.37.0",
     "date": "2026-11-23",
     "commits": [
@@ -9,7 +20,7 @@
         "subject": "Added the total estimated range after refuel to the Society fuel widget"
       },
       {
-        "hash": "facfa18",
+        "hash": "0afff23",
         "date": "2026-11-23",
         "subject": "Showed the estimated fuel range as flight time plus a 30-minute reserve"
       }

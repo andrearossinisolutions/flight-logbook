@@ -100,14 +100,18 @@ ${aircraftText}
 
           ${disableSharedFund && previousDebt !== 0 ? `
             <div style="margin: 0 0 28px; padding: 16px; border: 1px solid #dbe5f0; border-radius: 16px; background: #f8fafc;">
-              <div style="display: flex; justify-content: space-between; margin-bottom: 8px;">
-                <span style="color: #4c5f76;">Saldo mese corrente</span>
-                <strong style="color: #17324d;">${eur(localBalance)}</strong>
-              </div>
-              <div style="display: flex; justify-content: space-between;">
-                <span style="color: #4c5f76;">Saldo mesi precedenti (non regolato)</span>
-                <strong style="color: ${previousDebt > 0 ? "#dc2626" : "#16a34a"};">${previousDebt > 0 ? "" : "-"}${eur(Math.abs(previousDebt))}</strong>
-              </div>
+              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width: 100%; border-collapse: collapse; margin-bottom: 8px;">
+                <tr>
+                  <td valign="top" style="padding-right: 12px; color: #4c5f76;">Saldo mese corrente</td>
+                  <td valign="top" align="right" style="white-space: nowrap;"><strong style="color: #17324d;">${eur(localBalance)}</strong></td>
+                </tr>
+              </table>
+              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width: 100%; border-collapse: collapse;">
+                <tr>
+                  <td valign="top" style="padding-right: 12px; color: #4c5f76;">Saldo mesi precedenti (non regolato)</td>
+                  <td valign="top" align="right" style="white-space: nowrap;"><strong style="color: ${previousDebt > 0 ? "#dc2626" : "#16a34a"};">${previousDebt > 0 ? "" : "-"}${eur(Math.abs(previousDebt))}</strong></td>
+                </tr>
+              </table>
             </div>
           ` : ""}
 
@@ -126,10 +130,12 @@ ${aircraftText}
           <div style="margin: 0 0 28px;">
             <div style="font-size: 18px; font-weight: 800; color: #17324d; margin: 0 0 14px;">Dettaglio Costi Fissi</div>
             <div style="padding: 16px; border: 1px solid #dbe5f0; border-radius: 16px;">
-              <div style="display: flex; justify-content: space-between; margin-bottom: 8px;">
-                <span style="color: #4c5f76;">Quota fissa mensile</span>
-                <strong style="color: #17324d;">${escapeHtml(eur(fixedCostPerMember))}</strong>
-              </div>
+              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width: 100%; border-collapse: collapse; margin-bottom: 8px;">
+                <tr>
+                  <td valign="top" style="padding-right: 12px; color: #4c5f76;">Quota fissa mensile</td>
+                  <td valign="top" align="right" style="white-space: nowrap;"><strong style="color: #17324d;">${escapeHtml(eur(fixedCostPerMember))}</strong></td>
+                </tr>
+              </table>
               <div style="font-size: 13px; color: #5b718c;">
                 Il totale mensile dei costi fissi della società (${escapeHtml(eur(fixedCostTotal))}) è stato diviso in parti uguali tra i ${memberCount} soci.
               </div>
@@ -139,14 +145,18 @@ ${aircraftText}
             <div style="margin: 0 0 28px;">
               <div style="font-size: 18px; font-weight: 800; color: #17324d; margin: 0 0 14px;">Dettaglio Voli</div>
               <div style="padding: 16px; border: 1px solid #dbe5f0; border-radius: 16px;">
-                <div style="display: flex; justify-content: space-between; margin-bottom: 12px; padding-bottom: 12px; border-bottom: 1px solid #edf3f8;">
-                  <span style="color: #4c5f76;">Ore volate totali</span>
-                  <strong style="color: #17324d;">${escapeHtml(minutesToHoursMinutes(durationMinutes))}</strong>
-                </div>
-                <div style="display: flex; justify-content: space-between; margin-bottom: 12px; padding-bottom: 12px; border-bottom: 1px solid #edf3f8;">
-                  <span style="color: #4c5f76;">Costo totale voli</span>
-                  <strong style="color: #17324d;">${escapeHtml(eur(flightCost))}</strong>
-                </div>
+                <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width: 100%; border-collapse: collapse; margin-bottom: 12px; border-bottom: 1px solid #edf3f8;">
+                  <tr>
+                    <td valign="top" style="padding: 0 12px 12px 0; color: #4c5f76;">Ore volate totali</td>
+                    <td valign="top" align="right" style="padding-bottom: 12px; white-space: nowrap;"><strong style="color: #17324d;">${escapeHtml(minutesToHoursMinutes(durationMinutes))}</strong></td>
+                  </tr>
+                </table>
+                <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width: 100%; border-collapse: collapse; margin-bottom: 12px; border-bottom: 1px solid #edf3f8;">
+                  <tr>
+                    <td valign="top" style="padding: 0 12px 12px 0; color: #4c5f76;">Costo totale voli</td>
+                    <td valign="top" align="right" style="padding-bottom: 12px; white-space: nowrap;"><strong style="color: #17324d;">${escapeHtml(eur(flightCost))}</strong></td>
+                  </tr>
+                </table>
                 
                 <div style="margin-top: 16px;">
                   <div style="font-size: 13px; text-transform: uppercase; letter-spacing: 0.05em; color: #5b718c; margin-bottom: 8px;">Dettaglio per aeromobile</div>
@@ -159,10 +169,12 @@ ${aircraftText}
               <div style="margin: 0 0 28px;">
                 <div style="font-size: 18px; font-weight: 800; color: #17324d; margin: 0 0 14px;">Dettaglio Costi Manutenzioni</div>
                 <div style="padding: 16px; border: 1px solid #dbe5f0; border-radius: 16px;">
-                  <div style="display: flex; justify-content: space-between; margin-bottom: 8px;">
-                    <span style="color: #4c5f76;">Quota manutenzioni addebitata</span>
-                    <strong style="color: #17324d;">${escapeHtml(eur(maintenanceShare))}</strong>
-                  </div>
+                  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width: 100%; border-collapse: collapse; margin-bottom: 8px;">
+                    <tr>
+                      <td valign="top" style="padding-right: 12px; color: #4c5f76;">Quota manutenzioni addebitata</td>
+                      <td valign="top" align="right" style="white-space: nowrap;"><strong style="color: #17324d;">${escapeHtml(eur(maintenanceShare))}</strong></td>
+                    </tr>
+                  </table>
                   <div style="font-size: 13px; color: #5b718c;">
                     I costi delle manutenzioni eseguite in questo mese sono stati ripartiti in proporzione alle ore volate da ciascun socio dall'ultima manutenzione.
                   </div>
@@ -174,10 +186,12 @@ ${aircraftText}
               <div style="margin: 0 0 28px;">
                 <div style="font-size: 18px; font-weight: 800; color: #17324d; margin: 0 0 14px;">Dettaglio Quota Spese Ore Volo</div>
                 <div style="padding: 16px; border: 1px solid #dbe5f0; border-radius: 16px;">
-                  <div style="display: flex; justify-content: space-between; margin-bottom: 8px;">
-                    <span style="color: #4c5f76;">Quota spese ore volo addebitata</span>
-                    <strong style="color: #17324d;">${escapeHtml(eur(hoursExpenseShare))}</strong>
-                  </div>
+                  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width: 100%; border-collapse: collapse; margin-bottom: 8px;">
+                    <tr>
+                      <td valign="top" style="padding-right: 12px; color: #4c5f76;">Quota spese ore volo addebitata</td>
+                      <td valign="top" align="right" style="white-space: nowrap;"><strong style="color: #17324d;">${escapeHtml(eur(hoursExpenseShare))}</strong></td>
+                    </tr>
+                  </table>
                   <div style="font-size: 13px; color: #5b718c;">
                     I costi di tipo "anticipo spese per ore di volo" di questo mese sono stati ripartiti in proporzione alle ore di volo effettuate da ciascun socio in questo mese.
                   </div>
@@ -188,10 +202,12 @@ ${aircraftText}
             ${advancedExpense > 0 ? `
               <div style="margin: 0 0 28px;">
                 <div style="padding: 16px; border: 1px solid #dbe5f0; border-radius: 16px; background: #fdfefc;">
-                  <div style="display: flex; justify-content: space-between;">
-                    <span style="color: #4c5f76;">Spese anticipate da te (Benzina / Altro)</span>
-                    <strong style="color: #16a34a;">-${escapeHtml(eur(advancedExpense))}</strong>
-                  </div>
+                  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width: 100%; border-collapse: collapse;">
+                    <tr>
+                      <td valign="top" style="padding-right: 12px; color: #4c5f76;">Spese anticipate da te (Benzina / Altro)</td>
+                      <td valign="top" align="right" style="white-space: nowrap;"><strong style="color: #16a34a;">-${escapeHtml(eur(advancedExpense))}</strong></td>
+                    </tr>
+                  </table>
                   <div style="font-size: 13px; color: #5b718c; margin-top: 4px;">
                     ${disableSharedFund 
                       ? "L'importo anticipato personalmente è stato scalato dal tuo saldo di questo mese." 
