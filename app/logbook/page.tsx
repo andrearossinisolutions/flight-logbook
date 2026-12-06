@@ -1377,6 +1377,7 @@ export default async function DashboardPage({
                               fuel: f,
                               fuelPrice: f.fuelPriceApplied,
                               excludeFuel: !!partnerships.find((p) => p.id === pa?.partnershipId)?.disableSharedFund,
+                              isWorkshop: f.isWorkshop,
                             });
                             return (
                               <span style={{ display: "inline-flex", alignItems: "center", gap: "6px" }} title="Costo orario societario">
@@ -1643,6 +1644,7 @@ function dashboardItem(item: any, movements: any[] = [], isFutureMovement = fals
                   })
                 }
                 {" · 🛬 "}{item.flight?.arrivalPlace ?? "?"}
+                {item.flight?.isWorkshop && <span className="pill" style={{ marginLeft: 8 }}>Officina</span>}
               </div>
             }
           </div>

@@ -32,6 +32,7 @@ export type FlightFormValues = {
   fuelEnRouteLiters: string;
   fuelEndLiters: string;
   fuelHangarLiters: string;
+  isWorkshop: boolean;
 };
 
 function toInt(value: FormDataEntryValue | null, fallback = 0) {
@@ -108,6 +109,8 @@ export function parseFlightFormData(formData: FormData) {
   const instructorRateApplied = toFloat(formData.get("instructorRateApplied"));
 
   const isDraft = formData.get("insertMode") === "FUTURE";
+  // Volo officina: checkbox del form (la validità con l'aereo di società si controlla in saveFlight)
+  const isWorkshop = formData.get("isWorkshop") === "on";
 
   if (!dateRaw) {
     throw new Error("La data è obbligatoria.");
@@ -219,6 +222,7 @@ export function parseFlightFormData(formData: FormData) {
     fuelEnRouteLiters,
     fuelEndLiters,
     fuelHangarLiters,
+    isWorkshop,
   };
 }
 
@@ -249,6 +253,7 @@ export function buildFlightInitialValues(args: {
     fuelEnRouteLiters?: number | null;
     fuelEndLiters?: number | null;
     fuelHangarLiters?: number | null;
+    isWorkshop?: boolean | null;
   };
 }): Partial<FlightFormValues> {
   const { movementDate, notes, isDraft, flight } = args;
@@ -287,5 +292,6 @@ export function buildFlightInitialValues(args: {
     fuelEnRouteLiters: flight.fuelEnRouteLiters != null ? String(flight.fuelEnRouteLiters) : "",
     fuelEndLiters: flight.fuelEndLiters != null ? String(flight.fuelEndLiters) : "",
     fuelHangarLiters: flight.fuelHangarLiters != null ? String(flight.fuelHangarLiters) : "",
+    isWorkshop: !!flight.isWorkshop,
   };
 }

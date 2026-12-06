@@ -201,16 +201,31 @@ export default async function FlightPageContent(
     const bookingEndRaw = String(formData.get("bookingEndTime") ?? "").trim();
     let partnershipId: string | null = null;
 
-    const gpxFiles = formData
+    const uploadedGpxFiles = formData
       .getAll("gpxFiles")
       .filter((f): f is File => f instanceof File && f.size > 0);
 
     const partnershipAircraft = partnershipAircrafts.find(a => a.registration === parsed.aircraftRegistration);
 
     // Carburante: massimo specifico dell'aereo di società (serbatoio), calcolo costo e snapshot del prezzo.
+    // Volo officina: solo con aereo di società; volo locale (arrivo = decollo, niente tappe né rifornimento in rotta).
+    const isWorkshop = parsed.isWorkshop && !!partnershipAircraft;
+    // Volo officina: niente tracce GPX.
+    const gpxFiles = isWorkshop ? [] : uploadedGpxFiles;
+    const flightPlaces = isWorkshop
+      ? {
+          arrivalPlace: parsed.takeoffPlace,
+          intermediatePlaces: null,
+          overflightPlaces: null,
+        }
+      : {
+          arrivalPlace: parsed.arrivalPlace,
+          intermediatePlaces: parsed.intermediatePlaces,
+          overflightPlaces: parsed.overflightPlaces,
+        };
     const fuelInput = {
       fuelStartLiters: parsed.fuelStartLiters,
-      fuelEnRouteLiters: parsed.fuelEnRouteLiters,
+      fuelEnRouteLiters: isWorkshop ? null : parsed.fuelEnRouteLiters,
       fuelEndLiters: parsed.fuelEndLiters,
       // Litri nelle taniche dell'hangar: solo per aerei di società.
       fuelHangarLiters: partnershipAircraft ? parsed.fuelHangarLiters : null,
@@ -236,6 +251,7 @@ export default async function FlightPageContent(
 
     // Rifornimento in rotta come transazione della società: solo cassa comune disattivata, volo passato, litri > 0.
     const fuelExpenseEligible =
+      !isWorkshop &&
       !!partnershipAircraft &&
       partnershipAircraft.disableSharedFund &&
       !parsed.isDraft &&
@@ -277,6 +293,10 @@ export default async function FlightPageContent(
     }
 
     function companyCosts(fuelPriceApplied: number | null) {
+      // Volo officina: costo a carico di tutti i soci, a 0 per il pilota (resta solo l'istruttore)
+      if (isWorkshop) {
+        return { rentalCost: 0, totalCost: parsed.instructorCost };
+      }
       // Con dati reali validi e prezzo salvato il costo del volo si ricalcola con la funzione condivisa;
       // altrimenti resta il calcolo a ore di sempre.
       if (!partnershipAircraft || !hasRealFuel || !(fuelPriceApplied && fuelPriceApplied > 0)) {
@@ -390,9 +410,9 @@ export default async function FlightPageContent(
             aircraftRegistration: parsed.aircraftRegistration,
             aircraftType: parsed.aircraftType,
             takeoffPlace: parsed.takeoffPlace,
-            arrivalPlace: parsed.arrivalPlace,
-            intermediatePlaces: parsed.intermediatePlaces,
-            overflightPlaces: parsed.overflightPlaces,
+            arrivalPlace: flightPlaces.arrivalPlace,
+            intermediatePlaces: flightPlaces.intermediatePlaces,
+            overflightPlaces: flightPlaces.overflightPlaces,
             engineOn: parsed.engineOn,
             engineOff: parsed.engineOff,
             inputMode: parsed.inputMode,
@@ -408,6 +428,7 @@ export default async function FlightPageContent(
             instructorCost: parsed.instructorCost,
             totalCost: createCosts.totalCost,
             ...fuelInput,
+            isWorkshop,
             fuelPriceApplied: createFuelPrice,
             partnershipAircraftId: partnershipAircraft ? partnershipAircraft.id : null,
             bookingId: resolvedBookingId,
@@ -510,9 +531,9 @@ export default async function FlightPageContent(
             aircraftRegistration: parsed.aircraftRegistration,
             aircraftType: parsed.aircraftType,
             takeoffPlace: parsed.takeoffPlace,
-            arrivalPlace: parsed.arrivalPlace,
-            intermediatePlaces: parsed.intermediatePlaces,
-            overflightPlaces: parsed.overflightPlaces,
+            arrivalPlace: flightPlaces.arrivalPlace,
+            intermediatePlaces: flightPlaces.intermediatePlaces,
+            overflightPlaces: flightPlaces.overflightPlaces,
             engineOn: parsed.engineOn,
             engineOff: parsed.engineOff,
             inputMode: parsed.inputMode,
@@ -528,6 +549,7 @@ export default async function FlightPageContent(
             instructorCost: parsed.instructorCost,
             totalCost: editCosts.totalCost,
             ...fuelInput,
+            isWorkshop,
             fuelPriceApplied: editFuelPrice,
             partnershipAircraftId: partnershipAircraft ? partnershipAircraft.id : null,
             bookingId: resolvedBookingId,

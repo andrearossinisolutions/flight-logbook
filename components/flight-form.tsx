@@ -97,6 +97,7 @@ function buildInitialValues(
     fuelEnRouteLiters: initialValues?.fuelEnRouteLiters ?? "",
     fuelEndLiters: initialValues?.fuelEndLiters ?? "",
     fuelHangarLiters: initialValues?.fuelHangarLiters ?? "",
+    isWorkshop: initialValues?.isWorkshop ?? false,
   };
 }
 
@@ -178,6 +179,7 @@ export default function FlightForm({
   const [fuelEnRoute, setFuelEnRoute] = useState(initial.fuelEnRouteLiters);
   const [fuelEnd, setFuelEnd] = useState(initial.fuelEndLiters);
   const [fuelHangar, setFuelHangar] = useState(initial.fuelHangarLiters);
+  const [isWorkshop, setIsWorkshop] = useState(initial.isWorkshop);
   const capFix = useCapFix();
   const [arrivalDismissed, setArrivalDismissed] = useState<string | null>(null);
   const [addFuelExpense, setAddFuelExpense] = useState(
@@ -422,6 +424,9 @@ export default function FlightForm({
     return partnershipAircrafts.find(a => a.registration === aircraftRegistration);
   }, [partnershipAircrafts, aircraftRegistration]);
 
+  // Volo officina: solo con aereo di società; volo locale, costo a carico di tutti i soci
+  const workshopActive = isWorkshop && !!isPartnershipAircraft;
+
   const hasLinkedBooking = !!bookingId;
 
   function computeDefaultBookingStart(dateValue: string) {
@@ -549,10 +554,10 @@ export default function FlightForm({
   const fuelLiters = useMemo(
     () => ({
       fuelStartLiters: parseLitersField(fuelStart),
-      fuelEnRouteLiters: parseLitersField(fuelEnRoute),
+      fuelEnRouteLiters: workshopActive ? null : parseLitersField(fuelEnRoute),
       fuelEndLiters: parseLitersField(fuelEnd),
     }),
-    [fuelStart, fuelEnRoute, fuelEnd]
+    [fuelStart, fuelEnRoute, fuelEnd, workshopActive]
   );
   const fuelBurn = insertMode === "PAST" ? realBurnLiters(fuelLiters) : null;
   const fuelInconsistent = insertMode === "PAST" && hasInconsistentFuel(fuelLiters);
@@ -578,6 +583,7 @@ export default function FlightForm({
 
   const showFuelExpense =
     insertMode === "PAST" &&
+    !workshopActive &&
     !!isPartnershipAircraft &&
     isPartnershipAircraft.disableSharedFund &&
     (fuelLiters.fuelEnRouteLiters ?? 0) > 0;
@@ -610,7 +616,9 @@ export default function FlightForm({
       (durationMinutes / 60) *
       (Number.isFinite(effectiveRentalRate) ? effectiveRentalRate : 0);
     const base =
-      isPartnershipAircraft && fuelBurn !== null
+      workshopActive
+        ? 0
+        : isPartnershipAircraft && fuelBurn !== null
         ? companyFlightCost({
             durationMinutes,
             hourlyFuelCost: isPartnershipAircraft.hourlyFuelCost,
@@ -636,6 +644,7 @@ export default function FlightForm({
     fuelBurn,
     fuelLiters,
     fuelPriceForPreview,
+    workshopActive,
   ]);
 
   const deductedAmount = useMemo(() => {
@@ -767,23 +776,47 @@ export default function FlightForm({
                   onChange={(e) => setTakeoffPlace(e.target.value)}
                   placeholder="Es. Dovera"
                 />
+                {isPartnershipAircraft && (
+                  <label style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 8 }}>
+                    <input
+                      type="checkbox"
+                      name="isWorkshop"
+                      checked={isWorkshop}
+                      onChange={(e) => setIsWorkshop(e.target.checked)}
+                    />
+                    Volo officina
+                  </label>
+                )}
+                {workshopActive && (
+                  <span className="muted" style={{ fontSize: 12, marginTop: 4 }}>
+                    Volo locale: costo ripartito tra tutti i soci, escluso dal riparto delle spese per ore.
+                  </span>
+                )}
+                {workshopActive && mode === "edit" && isTodayOrPastDateTime && !initial.isWorkshop && (
+                  <span style={{ fontSize: 12, marginTop: 4, color: "var(--danger)" }}>
+                    Attenzione: è un volo già effettuato. Segnarlo come officina cambia il costo e il rendiconto del mese in cui è stato fatto.
+                  </span>
+                )}
               </div>
 
               <div className="field">
                 <label htmlFor="arrivalPlace">Luogo arrivo</label>
                 <div className="input-action">
+                  {workshopActive && <input type="hidden" name="arrivalPlace" value={takeoffPlace} />}
                   <input
                     className="input"
                     id="arrivalPlace"
-                    name="arrivalPlace"
+                    name={workshopActive ? undefined : "arrivalPlace"}
                     list="visitedPlacesList"
-                    value={arrivalPlace}
+                    value={workshopActive ? takeoffPlace : arrivalPlace}
                     onChange={(e) => setArrivalPlace(e.target.value)}
                     placeholder="Es. Dovera"
+                    disabled={workshopActive}
                   />
                   <button
                     className="btn secondary icon-btn"
                     type="button"
+                    disabled={workshopActive}
                     onClick={() => setArrivalPlace(takeoffPlace)}
                     aria-label="Copia il luogo di decollo nell'arrivo"
                     title="Volo locale"
@@ -795,6 +828,7 @@ export default function FlightForm({
             </div>
 
             {/* Tappe Intermedie */}
+            {!workshopActive && (
             <div style={{ display: "flex", flexDirection: "column", gap: "12px", border: "1px solid var(--border)", borderRadius: "12px", padding: "16px", background: "var(--bg, rgba(0,0,0,0.02))" }}>
               <label style={{ fontWeight: 700, fontSize: "0.9rem", color: "var(--text)" }}>📍 Tappe Intermedie</label>
               {tappe.length === 0 ? (
@@ -855,9 +889,10 @@ export default function FlightForm({
                 ➕ Aggiungi Tappa
               </button>
             </div>
+            )}
 
-            <input type="hidden" name="intermediatePlaces" value={tappe.filter(t => t.trim() !== "").join(",")} />
-            <input type="hidden" name="overflightPlaces" value={overflightPlacesValue} />
+            <input type="hidden" name="intermediatePlaces" value={workshopActive ? "" : tappe.filter(t => t.trim() !== "").join(",")} />
+            <input type="hidden" name="overflightPlaces" value={workshopActive ? "" : overflightPlacesValue} />
           </div>
 
           <datalist id="visitedPlacesList">
@@ -876,10 +911,13 @@ export default function FlightForm({
               type="file"
               accept=".gpx,application/gpx+xml"
               multiple
+              disabled={workshopActive}
               onChange={handleGpxFilesChange}
             />
             <span className="muted" style={{ fontSize: 12, marginTop: 4 }}>
-              Carica uno o più file GPX per precompilare data/ora di partenza e durata totale del volo.
+              {workshopActive
+                ? "Le tracce GPX non sono disponibili per i voli officina."
+                : "Carica uno o più file GPX per precompilare data/ora di partenza e durata totale del volo."}
             </span>
             {gpxFileNames.length > 0 && (
               <span className="muted" style={{ fontSize: 12, marginTop: 4 }}>
@@ -1118,7 +1156,8 @@ export default function FlightForm({
                   min="0"
                   max={fuelMax}
                   inputMode="numeric"
-                  value={fuelEnRoute}
+                  value={workshopActive ? "" : fuelEnRoute}
+                  disabled={workshopActive}
                   onChange={(e) => {
                     const next = e.target.value;
                     // Transizione da vuoto/0 a > 0: la spunta ricompare già selezionata
@@ -1129,7 +1168,9 @@ export default function FlightForm({
                   }}
                 />
                 <span className="muted" style={{ fontSize: 12, marginTop: 4 }}>
-                  Litri aggiunti durante una o più tappe del volo, senza usare la benzina dell&apos;hangar.
+                  {workshopActive
+                    ? "Disattivato: il volo officina è un volo locale."
+                    : "Litri aggiunti durante una o più tappe del volo, senza usare la benzina dell'hangar."}
                 </span>
               </div>
 
@@ -1523,7 +1564,7 @@ export default function FlightForm({
         </div>
 
         {/* COST CARD */}
-        {totalCost > 0 && (
+        {(totalCost > 0 || workshopActive) && (
           <div style={{ 
             background: "linear-gradient(135deg, rgba(31, 111, 91, 0.08) 0%, rgba(20, 82, 66, 0.03) 100%)", 
             border: "1px solid rgba(31, 111, 91, 0.25)", 
@@ -1541,6 +1582,9 @@ export default function FlightForm({
                 € {totalCost.toFixed(2)}
               </span>
             </div>
+            {workshopActive && (
+              <span className="muted" style={{ fontSize: 12 }}>Costo ripartito tra tutti i soci</span>
+            )}
 
             {/* PASSENGER SPLIT SECTION */}
             {!instructorName && instructorMinutesNumber === 0 && dateBipoExam != null && (

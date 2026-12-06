@@ -58,6 +58,8 @@ export function getMaintenanceSplit(
     if (userDurations[uid] === undefined) {
       userDurations[uid] = 0;
     }
+    // I voli officina non concorrono al riparto (restano nelle ore motore)
+    if (f.isWorkshop) continue;
     userDurations[uid] += f.durationMinutes;
     totalDurationMinutes += f.durationMinutes;
   }

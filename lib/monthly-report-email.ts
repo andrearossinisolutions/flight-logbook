@@ -17,7 +17,7 @@ export function buildMonthlyReportEmail(args: {
   flightCost: number;
   totalCost: number;
   durationMinutes: number;
-  aircraftDetails: { registration: string, durationMinutes: number, cost: number }[];
+  aircraftDetails: { registration: string, durationMinutes: number, cost: number, workshopMinutes?: number }[];
   memberCount: number;
   advancedExpense?: number;
   disableSharedFund?: boolean;
@@ -34,7 +34,7 @@ export function buildMonthlyReportEmail(args: {
   const subject = `Rendiconto Mensile ${partnershipName} - ${monthName}`;
 
   const aircraftText = aircraftDetails.map(a => 
-    `- ${a.registration}: ${minutesToHoursMinutes(a.durationMinutes)} voli, costo ${eur(a.cost)}`
+    `- ${a.registration}: ${minutesToHoursMinutes(a.durationMinutes)} voli${a.workshopMinutes ? ` (di cui ${minutesToHoursMinutes(a.workshopMinutes)} officina)` : ""}, costo ${eur(a.cost)}`
   ).join("\n");
 
   let text = `
@@ -65,7 +65,7 @@ ${aircraftText}
   const aircraftHtml = aircraftDetails.map(a => `
     <div style="margin-top: 10px; font-size: 14px; color: #17324d;">
       <span style="font-weight: 700;">${escapeHtml(a.registration)}:</span>
-      ${escapeHtml(minutesToHoursMinutes(a.durationMinutes))} ore <span style="opacity: 0.6;"> · </span> ${escapeHtml(eur(a.cost))}
+      ${escapeHtml(minutesToHoursMinutes(a.durationMinutes))} ore${a.workshopMinutes ? ` (di cui ${escapeHtml(minutesToHoursMinutes(a.workshopMinutes))} officina)` : ""} <span style="opacity: 0.6;"> · </span> ${escapeHtml(eur(a.cost))}
     </div>
   `).join("");
 

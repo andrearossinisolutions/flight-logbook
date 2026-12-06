@@ -175,7 +175,10 @@ export function companyFlightCost(args: {
   fuel: FlightFuelLiters;
   fuelPrice: number | null | undefined;
   excludeFuel?: boolean;
+  /** Volo officina: costo a carico di tutti i soci, quindi 0 per chi ha volato. */
+  isWorkshop?: boolean;
 }): number {
+  if (args.isWorkshop) return 0;
   const hours = args.durationMinutes / 60;
   const burn = realBurnLiters(args.fuel);
   if (burn !== null && isNum(args.fuelPrice) && args.fuelPrice > 0) {

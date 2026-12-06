@@ -166,6 +166,8 @@ function getMaintenanceSplit(log: any, aircraft: any, partnershipFlights: any[],
     if (userDurations[uid] === undefined) {
       userDurations[uid] = 0;
     }
+    // I voli officina non concorrono al riparto (restano nelle ore motore)
+    if (f.isWorkshop) continue;
     userDurations[uid] += f.durationMinutes;
     totalDurationMinutes += f.durationMinutes;
   }
@@ -973,6 +975,7 @@ export function PartnershipTabs({ partnership, isAdmin, currentUserId, lastFligh
                           <span>⏱️ {formatMinutes(flight.durationMinutes)}</span>
                           <span style={{ color: "var(--border)" }}>•</span>
                           <span>🛫 {flight.takeoffPlace || "?"} 🛬 {flight.arrivalPlace || "?"}</span>
+                          {flight.isWorkshop && <span className="pill">Officina</span>}
                         </div>
                       </div>
 
@@ -2019,6 +2022,7 @@ export function PartnershipTabs({ partnership, isAdmin, currentUserId, lastFligh
                                       <span>🛫 {flight.takeoffPlace || "?"}</span>
                                       <span className="muted">·</span>
                                       <span>🛬 {flight.arrivalPlace || "?"}</span>
+                                      {flight.isWorkshop && <span className="pill">Officina</span>}
                                     </div>
                                   </div>
 

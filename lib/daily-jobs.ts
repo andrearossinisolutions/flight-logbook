@@ -195,7 +195,7 @@ export function buildDailyDigestEmail(args: {
         "Voli pianificati per domani:",
         ...tomorrowFlights.map((item, index) => {
           const route = item.flight?.takeoffPlace || item.flight?.arrivalPlace
-            ? ` · ${item.flight?.takeoffPlace ?? "?"} -> ${item.flight?.arrivalPlace ?? "?"}`
+            ? ` · ${item.flight?.takeoffPlace ?? "?"} -> ${item.flight?.arrivalPlace ?? "?"}${item.flight?.isWorkshop ? " (volo officina)" : ""}`
             : "";
 
           const notes = item.notes ? `\n  Note: ${item.notes}` : "";
@@ -297,7 +297,7 @@ export function buildDailyDigestEmail(args: {
               ? `
                 <div style="margin-top: 10px; font-size: 14px; color: #17324d;">
                   <span style="font-weight: 700;">Tratta:</span>
-                  🛫 ${escapeHtml(item.flight?.takeoffPlace ?? "?")} <span style="opacity: 0.6;"> · </span> 🛬 ${escapeHtml(item.flight?.arrivalPlace ?? "?")}
+                  🛫 ${escapeHtml(item.flight?.takeoffPlace ?? "?")} <span style="opacity: 0.6;"> · </span> 🛬 ${escapeHtml(item.flight?.arrivalPlace ?? "?")}${item.flight?.isWorkshop ? " <span style=\"opacity: 0.6;\"> · </span> Volo officina" : ""}
                 </div>
               `
               : "";

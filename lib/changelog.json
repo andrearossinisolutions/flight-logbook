@@ -4,9 +4,14 @@
     "date": "2026-12-06",
     "commits": [
       {
-        "hash": "a1d1ad6",
+        "hash": "9850a37",
         "date": "2026-12-06",
         "subject": "Added company payments to the Payments form and the home list"
+      },
+      {
+        "hash": "bde6d54",
+        "date": "2026-12-06",
+        "subject": "Added workshop flights charged to all partners"
       }
     ]
   },

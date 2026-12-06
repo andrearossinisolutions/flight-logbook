@@ -120,6 +120,7 @@ model Flight {
   fuelEnRouteLiters     Float?          // litri aggiunti in volo/tappa (senza usare la benzina dell'hangar)
   fuelEndLiters         Float?          // litri a bordo all'arrivo
   fuelHangarLiters      Float?          // litri nelle taniche dell'hangar a fine volo (null = non registrato)
+  isWorkshop            Boolean         @default(false) // volo officina: costo a carico di tutti i soci, escluso dal riparto per ore
   fuelPriceApplied      Float?          // €/L al momento della registrazione (snapshot)
 
   gpxFiles              FlightGpxFile[]

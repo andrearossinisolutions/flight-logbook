@@ -348,6 +348,7 @@ export default async function SocietaDetailsPage({
     takeoffPlace: f.takeoffPlace,
     arrivalPlace: f.arrivalPlace,
     totalCost: Number(f.totalCost),
+    isWorkshop: f.isWorkshop,
     createdAt: f.createdAt.toISOString(),
     movement: {
       id: f.movement.id,
@@ -378,6 +379,7 @@ export default async function SocietaDetailsPage({
     engineOn: f.engineOn ? f.engineOn.toISOString() : null,
     engineOff: f.engineOff ? f.engineOff.toISOString() : null,
     totalCost: Number(f.totalCost),
+    isWorkshop: f.isWorkshop,
     createdAt: f.createdAt.toISOString(),
     movement: {
       id: f.movement.id,

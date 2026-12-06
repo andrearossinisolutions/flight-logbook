@@ -7,6 +7,8 @@ export interface AircraftDetail {
   registration: string;
   durationMinutes: number;
   cost: number;
+  /** Minuti di voli officina (costo a carico di tutti i soci), già inclusi in durationMinutes */
+  workshopMinutes?: number;
 }
 
 export interface MemberReport {
@@ -63,7 +65,7 @@ export function computeSingleMonthReport({
   const totalDurationMinutes = movements.reduce((acc, mov) => {
     const f = mov.flight;
     const pa = f?.partnershipAircraft;
-    if (!f || !pa) return acc;
+    if (!f || !pa || f.isWorkshop) return acc;
     return acc + f.durationMinutes;
   }, 0);
 
@@ -75,14 +77,17 @@ export function computeSingleMonthReport({
     const userMovements = movements.filter((mov) => mov.userId === m.userId);
     let flightCost = 0;
     let durationMinutes = 0;
+    // Ore che concorrono al riparto per ore (esclusi i voli officina)
+    let sharedDurationMinutes = 0;
 
-    const aircraftDetailsMap = new Map<string, { duration: number; cost: number }>();
+    const aircraftDetailsMap = new Map<string, { duration: number; cost: number; workshop: number }>();
 
     for (const mov of userMovements) {
       const f = mov.flight;
       const pa = f?.partnershipAircraft;
       if (!f || !pa) continue;
       durationMinutes += f.durationMinutes;
+      if (!f.isWorkshop) sharedDurationMinutes += f.durationMinutes;
 
       // Litri reali + prezzo salvato nel volo se presenti; altrimenti ore x costo orario come sempre
       const cost = companyFlightCost({
@@ -93,12 +98,14 @@ export function computeSingleMonthReport({
         fuel: f,
         fuelPrice: f.fuelPriceApplied,
         excludeFuel: !!partnership.disableSharedFund,
+        isWorkshop: f.isWorkshop,
       });
       flightCost += cost;
 
-      const current = aircraftDetailsMap.get(pa.registration) || { duration: 0, cost: 0 };
+      const current = aircraftDetailsMap.get(pa.registration) || { duration: 0, cost: 0, workshop: 0 };
       current.duration += f.durationMinutes;
       current.cost += cost;
+      if (f.isWorkshop) current.workshop += f.durationMinutes;
       aircraftDetailsMap.set(pa.registration, current);
     }
 
@@ -114,7 +121,7 @@ export function computeSingleMonthReport({
     let hoursExpenseShare = 0;
     if (totalHoursExpenses > 0) {
       if (totalDurationMinutes > 0) {
-        hoursExpenseShare = totalHoursExpenses * (durationMinutes / totalDurationMinutes);
+        hoursExpenseShare = totalHoursExpenses * (sharedDurationMinutes / totalDurationMinutes);
       } else {
         hoursExpenseShare = totalHoursExpenses / partnership.members.length;
       }
@@ -137,6 +144,7 @@ export function computeSingleMonthReport({
         registration: reg,
         durationMinutes: data.duration,
         cost: data.cost,
+        workshopMinutes: data.workshop,
       })),
     };
   });
