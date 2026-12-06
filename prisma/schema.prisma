@@ -24,7 +24,8 @@ model User {
   passwordHash String
   fullName     String?
   settings     Settings?
-  movements             Movement[]
+  movements             Movement[] @relation("MovementOwner")
+  createdMovements      Movement[] @relation("MovementCreator")
   partnerships          PartnershipMember[]
   partnershipTransactns PartnershipTransaction[]
   partnershipMessages   PartnershipMessage[]
@@ -66,7 +67,9 @@ model Settings {
 model Movement {
   id        String       @id @default(cuid())
   userId    String
-  user      User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user      User         @relation("MovementOwner", fields: [userId], references: [id], onDelete: Cascade)
+  createdById String?    // chi ha inserito il volo se diverso dal proprietario (admin per un altro socio); null = inserito dal proprietario
+  createdBy User?        @relation("MovementCreator", fields: [createdById], references: [id], onDelete: SetNull)
   type      MovementType
   date      DateTime
   amount    Decimal

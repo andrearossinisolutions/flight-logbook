@@ -185,7 +185,10 @@ async function fetchMovements(userId: string, filter: string | undefined, cursor
   if (where === null) return [];
   return prisma.movement.findMany({
     where: { userId, AND: [where, afterCursor("date", SOURCE_RANK.movement, cursor)] },
-    include: { flight: { include: { partnershipAircraft: true } } },
+    include: {
+      flight: { include: { partnershipAircraft: true } },
+      createdBy: { select: { fullName: true, email: true } },
+    },
     orderBy: [{ date: "desc" }, { id: "desc" }],
     take,
   });

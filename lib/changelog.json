@@ -1,10 +1,21 @@
 [
   {
+    "version": "1.41.0",
+    "date": "2026-12-06",
+    "commits": [
+      {
+        "hash": "ebb059c",
+        "date": "2026-12-06",
+        "subject": "Allowed company admins to log flights for other members"
+      }
+    ]
+  },
+  {
     "version": "1.40.0",
     "date": "2026-12-06",
     "commits": [
       {
-        "hash": "3b5b607",
+        "hash": "bd0d3b2",
         "date": "2026-12-06",
         "subject": "Made the logbook page load faster with infinite scroll"
       }

@@ -976,6 +976,7 @@ export function PartnershipTabs({ partnership, isAdmin, currentUserId, lastFligh
                           <span style={{ color: "var(--border)" }}>•</span>
                           <span>🛫 {flight.takeoffPlace || "?"} 🛬 {flight.arrivalPlace || "?"}</span>
                           {flight.isWorkshop && <span className="pill">Officina</span>}
+                          {flight.movement.createdByName && <span className="pill">Inserito da {flight.movement.createdByName}</span>}
                         </div>
                       </div>
 
@@ -2023,6 +2024,7 @@ export function PartnershipTabs({ partnership, isAdmin, currentUserId, lastFligh
                                       <span className="muted">·</span>
                                       <span>🛬 {flight.arrivalPlace || "?"}</span>
                                       {flight.isWorkshop && <span className="pill">Officina</span>}
+                          {flight.movement.createdByName && <span className="pill">Inserito da {flight.movement.createdByName}</span>}
                                     </div>
                                   </div>
 

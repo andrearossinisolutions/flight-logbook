@@ -775,6 +775,11 @@ function dashboardItem(item: any, progressive: { saldo: number; minutes: number 
                 }
                 {" · 🛬 "}{item.flight?.arrivalPlace ?? "?"}
                 {item.flight?.isWorkshop && <span className="pill" style={{ marginLeft: 8 }}>Officina</span>}
+                {item.createdBy && (
+                  <span className="pill" style={{ marginLeft: 8 }}>
+                    Inserito da {item.createdBy.fullName || item.createdBy.email}
+                  </span>
+                )}
               </div>
             }
           </div>

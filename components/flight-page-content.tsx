@@ -133,10 +133,26 @@ export default async function FlightPageContent(
       partnership: {
         include: {
           aircrafts: true,
+          members: {
+            include: { user: { select: { id: true, fullName: true, email: true } } },
+          },
         },
       },
     },
   });
+
+  // Società in cui l'utente è admin: può registrare un volo a nome di un altro socio (solo in creazione).
+  const pilotOptions =
+    props.mode === "create"
+      ? partnershipMemberships
+          .filter(pm => pm.role === "ADMIN")
+          .map(pm => ({
+            partnershipId: pm.partnership.id,
+            members: pm.partnership.members
+              .map(m => ({ id: m.userId, name: m.user.fullName || m.user.email }))
+              .sort((a, b) => a.name.localeCompare(b.name, "it")),
+          }))
+      : [];
 
   const partnershipAircrafts = partnershipMemberships.flatMap(pm => 
     (pm.partnership.aircrafts || []).map(a => ({
@@ -206,6 +222,42 @@ export default async function FlightPageContent(
       .filter((f): f is File => f instanceof File && f.size > 0);
 
     const partnershipAircraft = partnershipAircrafts.find(a => a.registration === parsed.aircraftRegistration);
+
+    // Volo per un altro socio: solo in creazione, aereo di società, utente ADMIN di quella società,
+    // pilota membro della stessa società. Tutto riverificato sul DB (il form non è affidabile).
+    let ownerUserId = user.id;
+    let createdById: string | null = null;
+    const pilotUserIdRaw = String(formData.get("pilotUserId") ?? "").trim();
+    if (props.mode === "create" && pilotUserIdRaw && pilotUserIdRaw !== user.id) {
+      if (!partnershipAircraft) {
+        throw new Error("Puoi registrare un volo per un altro socio solo con un aereo di società.");
+      }
+      const dbAircraft = await prisma.partnershipAircraft.findUnique({
+        where: { id: partnershipAircraft.id },
+        select: { partnershipId: true },
+      });
+      if (!dbAircraft) {
+        throw new Error("Aereo non trovato.");
+      }
+      const [adminMember, pilotMember] = await Promise.all([
+        prisma.partnershipMember.findFirst({
+          where: { partnershipId: dbAircraft.partnershipId, userId: user.id, role: "ADMIN" },
+          select: { id: true },
+        }),
+        prisma.partnershipMember.findFirst({
+          where: { partnershipId: dbAircraft.partnershipId, userId: pilotUserIdRaw },
+          select: { id: true },
+        }),
+      ]);
+      if (!adminMember) {
+        throw new Error("Solo un amministratore della società può registrare un volo per un altro socio.");
+      }
+      if (!pilotMember) {
+        throw new Error("Il pilota scelto non è socio di questa società.");
+      }
+      ownerUserId = pilotUserIdRaw;
+      createdById = user.id;
+    }
 
     // Carburante: massimo specifico dell'aereo di società (serbatoio), calcolo costo e snapshot del prezzo.
     // Volo officina: solo con aereo di società; volo locale (arrivo = decollo, niente tappe né rifornimento in rotta).
@@ -389,13 +441,14 @@ export default async function FlightPageContent(
 
         let resolvedBookingId: string | null = bookingId;
         if (addBookingChecked && partnershipAircraft) {
-          const booking = await upsertBooking(tx, partnershipAircraft, user.id);
+          const booking = await upsertBooking(tx, partnershipAircraft, ownerUserId);
           resolvedBookingId = booking.id;
         }
 
         const movement = await tx.movement.create({
           data: {
-            userId: user.id,
+            userId: ownerUserId,
+            createdById,
             type: MovementType.FLIGHT,
             date: parsed.date,
             isDraft: parsed.isDraft,
@@ -435,7 +488,7 @@ export default async function FlightPageContent(
           },
         });
 
-        await syncFuelExpense(tx, flight.id, user.id);
+        await syncFuelExpense(tx, flight.id, ownerUserId);
 
         for (const file of gpxFiles) {
           const content = Buffer.from(await file.arrayBuffer());
@@ -585,6 +638,8 @@ export default async function FlightPageContent(
 
     if (backTo) {
       redirect(backTo as any);
+    } else if (ownerUserId !== user.id && partnershipId) {
+      redirect(`/societa/${partnershipId}` as any);
     } else {
       redirect("/logbook");
     }
@@ -712,6 +767,8 @@ export default async function FlightPageContent(
         dateBipoExam={settings?.dateBipoExam ?? null}
         initialValues={initialValues}
         partnershipAircrafts={partnershipAircrafts}
+        pilotOptions={pilotOptions}
+        currentUserId={user.id}
         existingFuelExpense={existingFuelTransaction ? Number(existingFuelTransaction.amount) : null}
         existingFuelPrice={movementToEdit?.flight?.fuelPriceApplied ?? null}
         rentalAircrafts={rentalAircrafts}

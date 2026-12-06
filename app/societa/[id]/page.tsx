@@ -110,6 +110,7 @@ export default async function SocietaDetailsPage({
       movement: {
         include: {
           user: true,
+          createdBy: { select: { fullName: true, email: true } },
         },
       },
     },
@@ -134,6 +135,7 @@ export default async function SocietaDetailsPage({
       movement: {
         include: {
           user: true,
+          createdBy: { select: { fullName: true, email: true } },
         },
       },
     },
@@ -355,6 +357,7 @@ export default async function SocietaDetailsPage({
       userId: f.movement.userId,
       date: f.movement.date.toISOString(),
       notes: f.movement.notes,
+      createdByName: f.movement.createdBy ? (f.movement.createdBy.fullName || f.movement.createdBy.email) : null,
       user: {
         id: f.movement.user.id,
         fullName: f.movement.user.fullName,
@@ -386,6 +389,7 @@ export default async function SocietaDetailsPage({
       userId: f.movement.userId,
       date: f.movement.date.toISOString(),
       notes: f.movement.notes,
+      createdByName: f.movement.createdBy ? (f.movement.createdBy.fullName || f.movement.createdBy.email) : null,
       user: {
         id: f.movement.user.id,
         fullName: f.movement.user.fullName,

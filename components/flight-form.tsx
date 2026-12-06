@@ -44,7 +44,11 @@ type FlightFormProps = {
     hangarCapacityLiters: number;
     fuelPricePerLiter: number;
     disableSharedFund: boolean;
+    partnershipId?: string;
   }>;
+  /** Soci scelti come pilota, per le società in cui l'utente è admin (solo creazione). */
+  pilotOptions?: Array<{ partnershipId: string; members: Array<{ id: string; name: string }> }>;
+  currentUserId?: string;
   /** Prezzo carburante salvato nel volo in modifica (snapshot €/L), se presente. */
   existingFuelPrice?: number | null;
   /** Importo della transazione di rifornimento collegata al volo in modifica, se esiste. */
@@ -120,6 +124,8 @@ export default function FlightForm({
   bookingId,
   bookingWindow,
   partnershipAircrafts = [],
+  pilotOptions = [],
+  currentUserId = "",
   existingFuelPrice = null,
   existingFuelExpense = null,
   rentalAircrafts = [],
@@ -423,6 +429,16 @@ export default function FlightForm({
   const isPartnershipAircraft = useMemo(() => {
     return partnershipAircrafts.find(a => a.registration === aircraftRegistration);
   }, [partnershipAircrafts, aircraftRegistration]);
+
+  // «Volo di»: solo in creazione, con aereo di società di cui l'utente è admin; predefinito = l'utente stesso.
+  const [pilotUserId, setPilotUserId] = useState(currentUserId);
+  const pilotChoices =
+    mode === "create" && isPartnershipAircraft?.partnershipId
+      ? pilotOptions.find(o => o.partnershipId === isPartnershipAircraft.partnershipId)?.members ?? null
+      : null;
+  useEffect(() => {
+    setPilotUserId(currentUserId);
+  }, [isPartnershipAircraft?.id, currentUserId]);
 
   // Volo officina: solo con aereo di società; volo locale, costo a carico di tutti i soci
   const workshopActive = isWorkshop && !!isPartnershipAircraft;
@@ -762,6 +778,25 @@ export default function FlightForm({
               />
             </div>
           </div>
+
+          {pilotChoices && pilotChoices.length > 0 && (
+            <div className="field" style={{ marginTop: "16px" }}>
+              <label htmlFor="pilotUserId">Volo di</label>
+              <select
+                className="select"
+                id="pilotUserId"
+                name="pilotUserId"
+                value={pilotUserId}
+                onChange={(e) => setPilotUserId(e.target.value)}
+              >
+                {pilotChoices.map(m => (
+                  <option key={m.id} value={m.id}>
+                    {m.name}{m.id === currentUserId ? " (tu)" : ""}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
 
           <div style={{ marginTop: "16px", display: "flex", flexDirection: "column", gap: "12px" }}>
             <div className="grid grid-2">
