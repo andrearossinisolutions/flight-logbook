@@ -56,6 +56,38 @@ export function parsePaymentFormData(formData: FormData) {
   };
 }
 
+export const AEROCLUB_TARGET = "AEROCLUB";
+
+/** Destinazione del pagamento: "AEROCLUB" oppure l'id di una società. */
+export function parsePaymentTarget(formData: FormData) {
+  const raw = String(formData.get("paymentTarget") ?? AEROCLUB_TARGET).trim();
+  return raw || AEROCLUB_TARGET;
+}
+
+/** Ramo società: solo data (no ora), importo > 0, note obbligatorie, no date future. */
+export function parseCompanyPaymentFormData(formData: FormData) {
+  const dateRaw = String(formData.get("date") ?? "").trim();
+  const amount = toFloat(formData.get("amount"));
+  const description = String(formData.get("notes") ?? "").trim();
+
+  if (!dateRaw) throw new Error("La data è obbligatoria.");
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateRaw)) {
+    throw new Error("Data pagamento non valida.");
+  }
+  if (dateRaw > formatDateInput(new Date())) {
+    throw new Error("La data del pagamento non può essere nel futuro.");
+  }
+  const date = parseRomeDateTime(dateRaw);
+  if (!date) throw new Error("Data pagamento non valida.");
+
+  if (!Number.isFinite(amount) || amount <= 0) {
+    throw new Error("L'importo deve essere maggiore di zero.");
+  }
+  if (!description) throw new Error("Le note sono obbligatorie.");
+
+  return { date, amount, description };
+}
+
 export function buildPaymentInitialValues(args: {
   movementType: "TOPUP" | "SERVICE";
   date: Date;

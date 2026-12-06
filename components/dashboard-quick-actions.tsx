@@ -55,8 +55,8 @@ export function DashboardQuickActions({ hasPartnership }: { hasPartnership: bool
           <CardContent icon="📅" full="Pianifica volo" short="Pianifica" />
         </Link>
         <span className="quick-actions-break" aria-hidden="true" />
-        <Link href="/new-payment" className="quick-action-card" title="Registra pagamento AeroClub" aria-label="Registra pagamento AeroClub">
-          <CardContent icon="💶" full="Registra pagamento AeroClub" short="Pagamento" />
+        <Link href="/new-payment" className="quick-action-card" title="Registra pagamento" aria-label="Registra pagamento">
+          <CardContent icon="💶" full="Registra pagamento" short="Pagamento" />
         </Link>
         <Link href="/new-reminder" className="quick-action-card" title="Aggiungi promemoria" aria-label="Aggiungi promemoria">
           <CardContent icon="🔔" full="Aggiungi promemoria" short="Promemoria" />

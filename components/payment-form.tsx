@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import { eur, minutesToHoursMinutes, formatDateInput } from "@/lib/utils";
-import type { PaymentFormValues } from "@/lib/payment-form";
+import { AEROCLUB_TARGET, type PaymentFormValues } from "@/lib/payment-form";
 import { SubmitButton } from "./submit-button";
 
 type PaymentFormProps = {
@@ -15,6 +15,7 @@ type PaymentFormProps = {
   initialValues?: Partial<PaymentFormValues>;
   movementId?: string;
   submitLabel?: string;
+  partnerships?: { id: string; name: string }[];
 };
 
 function buildInitialValues(
@@ -38,12 +39,15 @@ export default function PaymentForm({
   initialValues,
   movementId,
   submitLabel,
+  partnerships = [],
 }: PaymentFormProps) {
   const initial = buildInitialValues(initialValues);
 
   const [movementType, setMovementType] = useState<"TOPUP" | "SERVICE">(
     initial.movementType
   );
+  const [paymentTarget, setPaymentTarget] = useState(AEROCLUB_TARGET);
+  const isCompany = mode === "create" && paymentTarget !== AEROCLUB_TARGET;
   const [date, setDate] = useState(initial.date);
   const [amount, setAmount] = useState(initial.amount);
   const [notes, setNotes] = useState(initial.notes);
@@ -85,6 +89,10 @@ export default function PaymentForm({
   }, [estimatedBalance, rentalRatePerHour, instructorRatePerHour]);
 
   const effectiveSubmitLabel = useMemo(() => {
+    if (isCompany) {
+      return "Registra pagamento";
+    }
+
     if (mode === "create") {
       return isFutureDate ? "Aggiungi scadenza" : (submitLabel ?? "Salva");
     }
@@ -94,7 +102,7 @@ export default function PaymentForm({
     }
 
     return submitLabel ?? "Salva modifiche";
-  }, [initial.isDraft, isFutureDate, isTodayOrPastDate, mode, submitLabel]);
+  }, [initial.isDraft, isCompany, isFutureDate, isTodayOrPastDate, mode, submitLabel]);
 
   return (
     <div className="grid grid-2">
@@ -104,21 +112,43 @@ export default function PaymentForm({
             <input type="hidden" name="movementId" value={movementId} />
           ) : null}
 
-          <div className="field">
-            <label htmlFor="movementType">Tipologia pagamento</label>
-            <select
-              className="select"
-              id="movementType"
-              name="movementType"
-              value={movementType}
-              onChange={(e) =>
-                setMovementType(e.target.value as "TOPUP" | "SERVICE")
-              }
-            >
-              <option value="TOPUP">Ricarica credito</option>
-              <option value="SERVICE">Pagamento servizio</option>
-            </select>
-          </div>
+          {mode === "create" && partnerships.length > 0 ? (
+            <div className="field">
+              <label htmlFor="paymentTarget">Tipo di pagamento</label>
+              <select
+                className="select"
+                id="paymentTarget"
+                name="paymentTarget"
+                value={paymentTarget}
+                onChange={(e) => setPaymentTarget(e.target.value)}
+              >
+                <option value={AEROCLUB_TARGET}>Pagamento AeroClub</option>
+                {partnerships.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    Pagamento società {p.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          ) : null}
+
+          {!isCompany ? (
+            <div className="field">
+              <label htmlFor="movementType">Tipologia pagamento</label>
+              <select
+                className="select"
+                id="movementType"
+                name="movementType"
+                value={movementType}
+                onChange={(e) =>
+                  setMovementType(e.target.value as "TOPUP" | "SERVICE")
+                }
+              >
+                <option value="TOPUP">Ricarica credito</option>
+                <option value="SERVICE">Pagamento servizio</option>
+              </select>
+            </div>
+          ) : null}
 
           <div className="field">
             <label htmlFor="date">Data</label>
@@ -129,6 +159,7 @@ export default function PaymentForm({
               className="input"
               value={date}
               placeholder="Data del pagamento"
+              max={isCompany ? formatDateInput(new Date()) : undefined}
               onChange={(e) => setDate(e.target.value)}
               required
             />
@@ -141,6 +172,7 @@ export default function PaymentForm({
               name="amount"
               type="number"
               step="0.01"
+              min={isCompany ? "0.01" : undefined}
               className="input"
               value={amount}
               placeholder="Inserisci un importo"
@@ -158,7 +190,12 @@ export default function PaymentForm({
               rows={4}
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
-              placeholder="'Ricarica credito' / 'Rettifica saldo precedente' / 'Pagamento servizio'"
+              required={isCompany}
+              placeholder={
+                isCompany
+                  ? "Es. 'Assicurazione' / 'Hangar'"
+                  : "'Ricarica credito' / 'Rettifica saldo precedente' / 'Pagamento servizio'"
+              }
             />
           </div>
 
@@ -174,6 +211,7 @@ export default function PaymentForm({
         </form>
       </div>
 
+      {!isCompany ? (
       <div className="card">
         <h3 style={{ marginTop: 0 }}>Previsione saldo</h3>
 
@@ -208,6 +246,7 @@ export default function PaymentForm({
           /h, istruttore {eur(instructorRatePerHour)}/h.
         </p>
       </div>
+      ) : null}
     </div>
   );
 }

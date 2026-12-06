@@ -86,6 +86,28 @@ export default async function DashboardPage({
     take: 300,
   });
 
+  // Pagamenti per la società (anticipi dei soci): non legati a voli, rifornimenti o manutenzioni.
+  const companyPayments = await prisma.partnershipTransaction.findMany({
+    where: {
+      type: "MEMBER_EXPENSE",
+      flightId: null,
+      fuelLogId: null,
+      maintenanceLogId: null,
+      partnership: { members: { some: { userId: user.id } } },
+    },
+    include: {
+      partnership: {
+        select: {
+          name: true,
+          members: { where: { userId: user.id }, select: { role: true } },
+        },
+      },
+      user: { select: { fullName: true, email: true } },
+    },
+    orderBy: { date: "desc" },
+    take: 300,
+  });
+
   type MovementItem = (typeof allMovements)[number];
 
   const partnerships = await prisma.partnership.findMany({
@@ -384,6 +406,7 @@ export default async function DashboardPage({
   });
 
   const filteredFuelLogs = !filterVal || filterVal === "rifornimenti" ? fuelLogs : [];
+  const filteredCompanyPayments = !filterVal || filterVal === "pagamenti" ? companyPayments : [];
 
   const bookingsWithoutPlannedFlights = filteredBookings.filter((b) => {
     const hasMatchingFlight = allMovements.some((m) => {
@@ -428,6 +451,13 @@ export default async function DashboardPage({
         id: string;
         date: Date;
         fuelLog: (typeof fuelLogs)[number];
+      }
+    | {
+        isBooking: false;
+        isEventProposal?: false;
+        id: string;
+        date: Date;
+        companyPayment: (typeof companyPayments)[number];
       };
 
   const combinedItems: CombinedItem[] = [
@@ -452,6 +482,13 @@ export default async function DashboardPage({
       date: l.refueledAt,
       fuelLog: l,
     })),
+    ...filteredCompanyPayments.map((p) => ({
+      isBooking: false as const,
+      isEventProposal: false as const,
+      id: `company-payment-${p.id}`,
+      date: p.date,
+      companyPayment: p,
+    })),
     ...(nextEvent ? [{
       isBooking: false as const,
       isEventProposal: true as const,
@@ -460,6 +497,40 @@ export default async function DashboardPage({
       event: nextEvent
     }] : [])
   ].sort((a, b) => b.date.getTime() - a.date.getTime());
+
+  async function deleteCompanyPayment(formData: FormData) {
+    "use server";
+
+    const user = await requireUser();
+    const transactionId = String(formData.get("transactionId") ?? "").trim();
+    if (!transactionId) throw new Error("Pagamento mancante.");
+
+    const payment = await prisma.partnershipTransaction.findFirst({
+      where: {
+        id: transactionId,
+        type: "MEMBER_EXPENSE",
+        flightId: null,
+        fuelLogId: null,
+        maintenanceLogId: null,
+      },
+    });
+    if (!payment) throw new Error("Pagamento non trovato.");
+
+    const membership = await prisma.partnershipMember.findUnique({
+      where: {
+        partnershipId_userId: { partnershipId: payment.partnershipId, userId: user.id },
+      },
+    });
+    if (!membership) throw new Error("Non fai parte della società di questo pagamento.");
+
+    const canDelete = payment.userId === user.id || membership.role === "ADMIN";
+    if (!canDelete) throw new Error("Puoi eliminare solo i pagamenti registrati da te (o essere amministratore).");
+
+    await prisma.partnershipTransaction.delete({ where: { id: payment.id } });
+
+    revalidatePath("/logbook");
+    revalidatePath(`/societa/${payment.partnershipId}`);
+  }
 
   async function deleteMovement(formData: FormData) {
     "use server";
@@ -1061,6 +1132,57 @@ export default async function DashboardPage({
                             iconOnly
                             label="Elimina rifornimento"
                             confirmMessage={"Sei sicuro di voler eliminare questo rifornimento?" + (log.transaction ? " Verrà eliminata anche la spesa collegata." : "") + " L'operazione non si può annullare."}
+                          />
+                        </form>
+                      )}
+                    </td>
+                  </tr>
+                );
+              }
+
+              if ("companyPayment" in item) {
+                const payment = item.companyPayment;
+                const canDeletePayment =
+                  payment.userId === user.id || payment.partnership.members[0]?.role === "ADMIN";
+                const payerName = payment.user ? (payment.user.fullName || payment.user.email) : "Utente rimosso";
+                return (
+                  <tr key={item.id}>
+                    <td>
+                      <div className={"inline-meta" + (isFutureMovement ? " future-movement" : "")}>
+                        <CalendarIcon />
+                        <span>{formatDateDisplay(item.date)}</span>
+                      </div>
+                    </td>
+
+                    <td>
+                      <div className="inline-meta">
+                        <span style={{ fontSize: "16px", display: "inline-block", lineHeight: 1 }}>💶</span>
+                        <span>Pagamento società</span>
+                      </div>
+                    </td>
+
+                    <td>
+                      <div style={{ fontSize: "0.85rem" }}>
+                        <div>{payment.description}</div>
+                        <div style={{ fontSize: "0.8rem", marginTop: 2 }}>
+                          Società: <span className="pill" style={{ fontSize: "0.72rem", backgroundColor: "var(--border)", padding: "2px 6px", borderRadius: 6 }}>{payment.partnership.name}</span>
+                        </div>
+                        <div className="muted">Registrato da {payerName}</div>
+                      </div>
+                    </td>
+
+                    <td style={{ fontWeight: 700 }}>
+                      € {Number(payment.amount).toFixed(2)}
+                    </td>
+
+                    <td>
+                      {canDeletePayment && (
+                        <form action={deleteCompanyPayment}>
+                          <input type="hidden" name="transactionId" value={payment.id} />
+                          <DeleteMovementButton
+                            iconOnly
+                            label="Elimina pagamento società"
+                            confirmMessage="Sei sicuro di voler eliminare questo pagamento? L'operazione non si può annullare."
                           />
                         </form>
                       )}

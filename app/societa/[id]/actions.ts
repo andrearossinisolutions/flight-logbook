@@ -11,6 +11,7 @@ import { parseRomeDateTime } from "@/lib/utils";
 import { getRomeDateTimeParts } from "@/lib/utils";
 import { getMonthlyMaintenanceShares } from "@/lib/maintenance";
 import { calculateHistoricalReports } from "@/lib/reports";
+import { createMemberExpense } from "@/lib/partnership-transactions";
 import { MAX_TECHNICAL_LITERS, deriveHourlyFuelCost, parseRequiredNonNegative } from "@/lib/fuel";
 
 function parseAircraftFuelSettings(formData: FormData) {
@@ -514,6 +515,18 @@ export async function addTransaction(partnershipId: string, formData: FormData) 
   }
 
   const recipientId = formData.get("recipientId") ? String(formData.get("recipientId")) : null;
+
+  if (transactionType === "MEMBER_EXPENSE") {
+    await createMemberExpense({
+      partnershipId,
+      userId: targetUserId,
+      amount,
+      description,
+      date: parsedDate,
+    });
+    revalidatePath(`/societa/${partnershipId}`);
+    return;
+  }
 
   await prisma.partnershipTransaction.create({
     data: {

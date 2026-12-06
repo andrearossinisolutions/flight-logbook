@@ -1,10 +1,21 @@
 [
   {
+    "version": "1.39.0",
+    "date": "2026-12-06",
+    "commits": [
+      {
+        "hash": "a1d1ad6",
+        "date": "2026-12-06",
+        "subject": "Added company payments to the Payments form and the home list"
+      }
+    ]
+  },
+  {
     "version": "1.38.0",
     "date": "2026-12-03",
     "commits": [
       {
-        "hash": "9fa3a63",
+        "hash": "953efb5",
         "date": "2026-12-03",
         "subject": "Improved weather summaries and flight categories"
       }

@@ -4,9 +4,13 @@ import { AppShell } from "@/components/app-shell";
 import PaymentForm from "@/components/payment-form";
 import { prisma } from "@/lib/prisma";
 import { requireUser } from "@/lib/require-user";
+import { createMemberExpense } from "@/lib/partnership-transactions";
 import {
+  AEROCLUB_TARGET,
   buildPaymentInitialValues,
+  parseCompanyPaymentFormData,
   parsePaymentFormData,
+  parsePaymentTarget,
   type PaymentFormValues,
 } from "@/lib/payment-form";
 
@@ -35,6 +39,18 @@ export default async function PaymentPageContent(
     .filter((m) => m.type !== "SERVICE" && !m.isDraft)
     .reduce((acc, item) => acc + Number(item.amount), 0);
 
+  const partnershipOptions =
+    props.mode === "create"
+      ? (
+          await prisma.partnershipMember.findMany({
+            where: { userId: user.id },
+            select: { partnership: { select: { id: true, name: true } } },
+          })
+        )
+          .map((m) => m.partnership)
+          .sort((a, b) => a.name.localeCompare(b.name, "it"))
+      : [];
+
   const rentalRatePerHour = Number(user.settings?.rentalRatePerHour ?? 150);
   const instructorRatePerHour = Number(user.settings?.instructorRatePerHour ?? 80);
 
@@ -55,6 +71,34 @@ export default async function PaymentPageContent(
     "use server";
 
     const user = await requireUser();
+
+    if (props.mode === "create") {
+      const target = parsePaymentTarget(formData);
+      if (target !== AEROCLUB_TARGET) {
+        // Appartenenza riverificata sul server (anche dentro createMemberExpense).
+        const membership = await prisma.partnershipMember.findUnique({
+          where: {
+            partnershipId_userId: { partnershipId: target, userId: user.id },
+          },
+          select: { id: true },
+        });
+        if (!membership) {
+          throw new Error("Non fai parte della società selezionata.");
+        }
+        const company = parseCompanyPaymentFormData(formData);
+        await createMemberExpense({
+          partnershipId: target,
+          userId: user.id,
+          amount: company.amount,
+          description: company.description,
+          date: company.date,
+        });
+        revalidatePath("/logbook");
+        revalidatePath(`/societa/${target}`);
+        redirect("/logbook");
+      }
+    }
+
     const parsed = parsePaymentFormData(formData);
 
     if (props.mode === "create") {
@@ -130,6 +174,7 @@ export default async function PaymentPageContent(
         rentalRatePerHour={rentalRatePerHour}
         instructorRatePerHour={instructorRatePerHour}
         initialValues={initialValues}
+        partnerships={partnershipOptions}
         submitLabel={submitLabel}
       />
     </AppShell>
