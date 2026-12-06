@@ -1,5 +1,16 @@
 [
   {
+    "version": "1.40.0",
+    "date": "2026-12-06",
+    "commits": [
+      {
+        "hash": "3b5b607",
+        "date": "2026-12-06",
+        "subject": "Made the logbook page load faster with infinite scroll"
+      }
+    ]
+  },
+  {
     "version": "1.39.0",
     "date": "2026-12-06",
     "commits": [
@@ -9,7 +20,7 @@
         "subject": "Added company payments to the Payments form and the home list"
       },
       {
-        "hash": "bde6d54",
+        "hash": "8b3245f",
         "date": "2026-12-06",
         "subject": "Added workshop flights charged to all partners"
       }

@@ -130,7 +130,8 @@ export async function fetchEventsForSource(source: EventSource): Promise<EventIt
       headers: {
         "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
       },
-      next: { revalidate: 3600 } // cache per 1 ora
+      next: { revalidate: 3600 }, // cache per 1 ora
+      signal: AbortSignal.timeout(2500) // niente attese lunghe: se il feed non risponde l'evento non si mostra
     });
 
     if (!res.ok) {
