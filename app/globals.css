@@ -134,6 +134,7 @@ textarea {
 
 .field {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 8px;
 }
 
@@ -146,10 +147,31 @@ textarea {
 .select,
 .textarea {
   width: 100%;
+  min-width: 0;
+  max-width: 100%;
   border: 1px solid var(--border);
   background: white;
   border-radius: 14px;
   padding: 10px 12px;
+}
+
+/* iOS Safari: date/time inputs have their own intrinsic width */
+@supports (-webkit-touch-callout: none) {
+  input[type="date"],
+  input[type="datetime-local"],
+  input[type="time"] {
+    -webkit-appearance: none;
+    appearance: none;
+    display: block;
+    min-height: 40px;
+    text-align: left;
+  }
+
+  input[type="date"]::-webkit-date-and-time-value,
+  input[type="datetime-local"]::-webkit-date-and-time-value,
+  input[type="time"]::-webkit-date-and-time-value {
+    text-align: left;
+  }
 }
 
 .textarea {
@@ -1630,7 +1652,10 @@ textarea {
   }
 
   /* Grid collapsing on mobile to prevent minmax columns overflow */
-  .grid-2, .grid-3 {
+  .grid-2 {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+  .grid-3 {
     grid-template-columns: 1fr !important;
   }
 
@@ -2491,6 +2516,10 @@ textarea {
 @media (max-width: 991px) {
   .showcase-row { padding: 20px; margin-bottom: 32px; }
   .hero-section::before, .hero-section::after { display: none; }
+}
+@media (max-width: 768px) {
+  .landing-page { padding-top: 16px; }
+  .hero-section { padding-top: 16px; }
 }
 
 /* Pagina /map: altezza con fallback per browser senza dvh */

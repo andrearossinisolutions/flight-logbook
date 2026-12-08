@@ -1,10 +1,21 @@
 [
   {
+    "version": "1.41.1",
+    "date": "2026-12-08",
+    "commits": [
+      {
+        "hash": "cd0bca7",
+        "date": "2026-12-08",
+        "subject": "Fixed date fields, member labels and top spacing on mobile"
+      }
+    ]
+  },
+  {
     "version": "1.41.0",
     "date": "2026-12-06",
     "commits": [
       {
-        "hash": "ebb059c",
+        "hash": "9be1409",
         "date": "2026-12-06",
         "subject": "Allowed company admins to log flights for other members"
       }

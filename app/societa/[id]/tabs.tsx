@@ -976,7 +976,11 @@ export function PartnershipTabs({ partnership, isAdmin, currentUserId, lastFligh
                           <span style={{ color: "var(--border)" }}>•</span>
                           <span>🛫 {flight.takeoffPlace || "?"} 🛬 {flight.arrivalPlace || "?"}</span>
                           {flight.isWorkshop && <span className="pill">Officina</span>}
-                          {flight.movement.createdByName && <span className="pill">Inserito da {flight.movement.createdByName}</span>}
+                          {flight.movement.createdByName && (
+                            <div style={{ flexBasis: "100%" }}>
+                              <span className="pill" style={{ overflowWrap: "anywhere" }}>Inserito da {flight.movement.createdByName}</span>
+                            </div>
+                          )}
                         </div>
                       </div>
 
@@ -2019,13 +2023,17 @@ export function PartnershipTabs({ partnership, isAdmin, currentUserId, lastFligh
                                       <span style={{ color: "var(--border)" }}>•</span>
                                       <span>⏱️ {formatMinutes(flight.durationMinutes)}</span>
                                     </div>
-                                    <div style={{ marginTop: 6, display: "flex", alignItems: "center", gap: 6 }}>
+                                    <div style={{ marginTop: 6, display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
                                       <span>🛫 {flight.takeoffPlace || "?"}</span>
                                       <span className="muted">·</span>
                                       <span>🛬 {flight.arrivalPlace || "?"}</span>
                                       {flight.isWorkshop && <span className="pill">Officina</span>}
-                          {flight.movement.createdByName && <span className="pill">Inserito da {flight.movement.createdByName}</span>}
                                     </div>
+                                    {flight.movement.createdByName && (
+                                      <div style={{ marginTop: 6 }}>
+                                        <span className="pill" style={{ overflowWrap: "anywhere" }}>Inserito da {flight.movement.createdByName}</span>
+                                      </div>
+                                    )}
                                   </div>
 
                                   {/* Right column: hobbs and crew */}
