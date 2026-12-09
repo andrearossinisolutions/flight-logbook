@@ -383,105 +383,109 @@ export async function buildLogbookRows(user: LogbookUser, items: LogbookItem[]):
 
         <td>
           <div className="row-actions">
-            {m.type === "FLIGHT" && m.isDraft && m.flight?.partnershipAircraftId && (() => {
-              const flightStart = new Date(m.date);
-              const flightEnd = new Date(flightStart.getTime() + (m.flight.durationMinutes * 60 * 1000));
-              const hasBooking = bookings.some(b => 
-                b.aircraftId === m.flight?.partnershipAircraftId &&
-                new Date(b.startTime) < flightEnd &&
-                new Date(b.endTime) > flightStart
-              );
-              if (!hasBooking) {
-                const bookingStart = new Date(flightStart.getTime() - 60 * 60 * 1000);
-                const bookingEnd = new Date(flightEnd.getTime() + 60 * 60 * 1000);
-                const startLocal = formatDateTimeInput(bookingStart);
-                const endLocal = formatDateTimeInput(bookingEnd);
-                const notesPrefill = m.notes ? `Volo pianificato: ${m.notes}` : "Prenotazione da volo pianificato";
-                const aircraftPartnership = partnerships.find(p => 
-                  p.aircrafts.some(a => a.id === m.flight?.partnershipAircraftId)
+            <div className="row-actions-main">
+              {m.type === "FLIGHT" && m.isDraft && m.flight?.partnershipAircraftId && (() => {
+                const flightStart = new Date(m.date);
+                const flightEnd = new Date(flightStart.getTime() + (m.flight.durationMinutes * 60 * 1000));
+                const hasBooking = bookings.some(b => 
+                  b.aircraftId === m.flight?.partnershipAircraftId &&
+                  new Date(b.startTime) < flightEnd &&
+                  new Date(b.endTime) > flightStart
                 );
-                const partnershipId = aircraftPartnership?.id || "";
-                const queryParams = new URLSearchParams({
-                  prefillAircraftId: m.flight?.partnershipAircraftId || "",
-                  prefillStartTime: startLocal,
-                  prefillEndTime: endLocal,
-                  prefillNotes: notesPrefill
-                }).toString();
+                if (!hasBooking) {
+                  const bookingStart = new Date(flightStart.getTime() - 60 * 60 * 1000);
+                  const bookingEnd = new Date(flightEnd.getTime() + 60 * 60 * 1000);
+                  const startLocal = formatDateTimeInput(bookingStart);
+                  const endLocal = formatDateTimeInput(bookingEnd);
+                  const notesPrefill = m.notes ? `Volo pianificato: ${m.notes}` : "Prenotazione da volo pianificato";
+                  const aircraftPartnership = partnerships.find(p => 
+                    p.aircrafts.some(a => a.id === m.flight?.partnershipAircraftId)
+                  );
+                  const partnershipId = aircraftPartnership?.id || "";
+                  const queryParams = new URLSearchParams({
+                    prefillAircraftId: m.flight?.partnershipAircraftId || "",
+                    prefillStartTime: startLocal,
+                    prefillEndTime: endLocal,
+                    prefillNotes: notesPrefill
+                  }).toString();
 
-                return (
-                  <Link
-                    href={`/societa/${partnershipId}?${queryParams}`}
-                    className="row-action primary"
-                    title="Prenota l'aereo della società per questo volo"
-                  >
-                    <span className="row-action-icon">📅</span>
-                    <span>Prenota</span>
-                  </Link>
-                );
-              }
-              return null;
-            })()}
-
-            {m.type === "FLIGHT" && m.isDraft && m.userId === user.id ? (
-              <Link
-                className="row-action"
-                href={`/acars/${m.id}`}
-                aria-label="Apri ACARS"
-                title="Apri ACARS"
-              >
-                <span className="row-action-icon"><AirplaneIcon size={18} /></span>
-                <span>Vola</span>
-              </Link>
-            ) : null}
-
-            {m.type === "FLIGHT" && m.isDraft && m.date >= today && (
-              <Link
-                href={`/briefing?icao=${encodeURIComponent(
-                  [m.flight?.takeoffPlace, m.flight?.arrivalPlace].filter(Boolean).join(" - ") || m.notes || settings?.defaultBase || "LIML"
-                )}&date=${encodeURIComponent(m.date.toISOString())}`}
-                className="row-action"
-                title="Briefing Meteo"
-              >
-                <span className="row-action-icon">🌤️</span>
-                <span>Meteo</span>
-              </Link>
-            )}
-
-            {((m.isDraft && m.date >= today) || (m.type === "REMINDER" && m.date >= today)) ? (
-              <a
-                className="row-action"
-                href={buildCalendarLink(m)}
-                aria-label="Aggiungi al calendario"
-                title="Aggiungi al calendario"
-                target="_blank"
-                rel="noreferrer"
-              >
-                <span className="row-action-icon"><CalendarPlusIcon size={18} /></span>
-                <span>Calendario</span>
-              </a>
-            ) : null}
-
-            <Link
-              className="row-action"
-              href={m.type === "FLIGHT" ? `/edit-flight/${m.id}` : m.type === "REMINDER" ? `/edit-reminder/${m.id}` : `/edit-payment/${m.id}`}
-              aria-label="Modifica"
-              title="Modifica"
-            >
-              <span className="row-action-icon"><PencilIcon size={18} /></span>
-              <span>Modifica</span>
-            </Link>
-
-            <form action={deleteMovement}>
-              <input type="hidden" name="movementId" value={m.id} />
-              <DeleteMovementButton
-                labeled
-                confirmMessage={
-                  m.type === "FLIGHT" && m.flight?.partnershipAircraftId
-                    ? "Sei sicuro di voler eliminare questo movimento? Se il volo ha un rifornimento in rotta registrato tra le transazioni della società, verrà rimosso anche quello."
-                    : undefined
+                  return (
+                    <Link
+                      href={`/societa/${partnershipId}?${queryParams}`}
+                      className="row-action primary"
+                      title="Prenota l'aereo della società per questo volo"
+                    >
+                      <span className="row-action-icon">📅</span>
+                      <span>Prenota</span>
+                    </Link>
+                  );
                 }
-              />
-            </form>
+                return null;
+              })()}
+
+              {m.type === "FLIGHT" && m.isDraft && m.userId === user.id ? (
+                <Link
+                  className="row-action row-action-fly"
+                  href={`/acars/${m.id}`}
+                  aria-label="Apri ACARS"
+                  title="Apri ACARS"
+                >
+                  <span className="row-action-icon"><AirplaneIcon size={18} /></span>
+                  <span>Vola</span>
+                </Link>
+              ) : null}
+              </div>
+
+            <div className="row-actions-secondary">
+              {m.type === "FLIGHT" && m.isDraft && m.date >= today && (
+                <Link
+                  href={`/briefing?icao=${encodeURIComponent(
+                    [m.flight?.takeoffPlace, m.flight?.arrivalPlace].filter(Boolean).join(" - ") || m.notes || settings?.defaultBase || "LIML"
+                  )}&date=${encodeURIComponent(m.date.toISOString())}`}
+                  className="row-action"
+                  title="Briefing Meteo"
+                >
+                  <span className="row-action-icon">🌤️</span>
+                  <span>Meteo</span>
+                </Link>
+              )}
+
+              {((m.isDraft && m.date >= today) || (m.type === "REMINDER" && m.date >= today)) ? (
+                <a
+                  className="row-action"
+                  href={buildCalendarLink(m)}
+                  aria-label="Aggiungi al calendario"
+                  title="Aggiungi al calendario"
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  <span className="row-action-icon"><CalendarPlusIcon size={18} /></span>
+                  <span>Calendario</span>
+                </a>
+              ) : null}
+
+              <Link
+                className="row-action"
+                href={m.type === "FLIGHT" ? `/edit-flight/${m.id}` : m.type === "REMINDER" ? `/edit-reminder/${m.id}` : `/edit-payment/${m.id}`}
+                aria-label="Modifica"
+                title="Modifica"
+              >
+                <span className="row-action-icon"><PencilIcon size={18} /></span>
+                <span>Modifica</span>
+              </Link>
+
+              <form action={deleteMovement}>
+                <input type="hidden" name="movementId" value={m.id} />
+                <DeleteMovementButton
+                  labeled
+                  confirmMessage={
+                    m.type === "FLIGHT" && m.flight?.partnershipAircraftId
+                      ? "Sei sicuro di voler eliminare questo movimento? Se il volo ha un rifornimento in rotta registrato tra le transazioni della società, verrà rimosso anche quello."
+                      : undefined
+                  }
+                />
+              </form>
+            </div>
           </div>
         </td>
       </tr>
