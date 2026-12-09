@@ -123,14 +123,16 @@ export async function buildLogbookRows(user: LogbookUser, items: LogbookItem[]):
 
           <td>
             {canDeleteLog && (
-              <form action={deleteRefuel}>
-                <input type="hidden" name="logId" value={log.id} />
-                <DeleteMovementButton
-                  iconOnly
-                  label="Elimina rifornimento"
-                  confirmMessage={"Sei sicuro di voler eliminare questo rifornimento?" + (log.transaction ? " Verrà eliminata anche la spesa collegata." : "") + " L'operazione non si può annullare."}
-                />
-              </form>
+              <div className="row-actions">
+                <form action={deleteRefuel}>
+                  <input type="hidden" name="logId" value={log.id} />
+                  <DeleteMovementButton
+                    labeled
+                    label="Elimina rifornimento"
+                    confirmMessage={"Sei sicuro di voler eliminare questo rifornimento?" + (log.transaction ? " Verrà eliminata anche la spesa collegata." : "") + " L'operazione non si può annullare."}
+                  />
+                </form>
+              </div>
             )}
           </td>
         </tr>
@@ -174,14 +176,16 @@ export async function buildLogbookRows(user: LogbookUser, items: LogbookItem[]):
 
           <td>
             {canDeletePayment && (
-              <form action={deleteCompanyPayment}>
-                <input type="hidden" name="transactionId" value={payment.id} />
-                <DeleteMovementButton
-                  iconOnly
-                  label="Elimina pagamento società"
-                  confirmMessage="Sei sicuro di voler eliminare questo pagamento? L'operazione non si può annullare."
-                />
-              </form>
+              <div className="row-actions">
+                <form action={deleteCompanyPayment}>
+                  <input type="hidden" name="transactionId" value={payment.id} />
+                  <DeleteMovementButton
+                    labeled
+                    label="Elimina pagamento società"
+                    confirmMessage="Sei sicuro di voler eliminare questo pagamento? L'operazione non si può annullare."
+                  />
+                </form>
+              </div>
             )}
           </td>
         </tr>
@@ -232,68 +236,37 @@ export async function buildLogbookRows(user: LogbookUser, items: LogbookItem[]):
           </td>
 
           <td>
-            <div className="row" style={{ gap: 8, flexWrap: "nowrap", whiteSpace: "nowrap" }}>
+            <div className="row-actions">
               {booking.startTime >= today && (
                 <Link
                   href={`/briefing?icao=${encodeURIComponent(booking.notes || settings?.defaultBase || "LIML")}&date=${encodeURIComponent(booking.startTime.toISOString())}`}
-                  className="btn secondary icon-btn"
-                  style={{
-                    padding: 0,
-                    width: 40,
-                    height: 40,
-                    fontSize: "1.2rem",
-                    borderRadius: 14,
-                    display: "inline-flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    textDecoration: "none"
-                  }}
+                  className="row-action"
                   title="Briefing Meteo"
                 >
-                  🌤️
+                  <span className="row-action-icon">🌤️</span>
+                  <span>Meteo</span>
                 </Link>
               )}
               <Link
                 href={`/new-flight?bookingId=${booking.id}`}
-                className="btn icon-btn"
-                style={{
-                  padding: 0,
-                  width: 40,
-                  height: 40,
-                  borderRadius: 14,
-                  display: "inline-flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  textDecoration: "none",
-                  backgroundColor: "var(--border)",
-                  borderColor: "var(--border)",
-                  color: "var(--text)"
-                }}
+                className="row-action"
                 title={isFutureMovement ? "Precompila volo" : "Registra volo"}
               >
-                <PlusIcon size={18} />
+                <span className="row-action-icon"><PlusIcon size={18} /></span>
+                <span>Registra</span>
               </Link>
               <Link
-                className="btn secondary icon-btn"
-                style={{
-                  padding: 0,
-                  width: 40,
-                  height: 40,
-                  borderRadius: 14,
-                  display: "inline-flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  textDecoration: "none"
-                }}
+                className="row-action"
                 href={`/societa/${booking.partnershipId}?editBookingId=${booking.id}`}
                 aria-label="Modifica prenotazione"
                 title="Modifica prenotazione"
               >
-                <PencilIcon size={18} />
+                <span className="row-action-icon"><PencilIcon size={18} /></span>
+                <span>Modifica</span>
               </Link>
               <form action={deleteBookingAction}>
                 <input type="hidden" name="bookingId" value={booking.id} />
-                <DeleteBookingButton iconOnly />
+                <DeleteBookingButton labeled />
               </form>
             </div>
           </td>
@@ -409,77 +382,7 @@ export async function buildLogbookRows(user: LogbookUser, items: LogbookItem[]):
         </td>
 
         <td>
-          <div style={{ display: "flex", flexDirection: "column", gap: 6, alignItems: "flex-start" }}>
-            <div className="row" style={{ gap: 8, flexWrap: "nowrap", whiteSpace: "nowrap" }}>
-              {m.type === "FLIGHT" && m.isDraft && m.date >= today && (
-                <Link
-                  href={`/briefing?icao=${encodeURIComponent(
-                    [m.flight?.takeoffPlace, m.flight?.arrivalPlace].filter(Boolean).join(" - ") || m.notes || settings?.defaultBase || "LIML"
-                  )}&date=${encodeURIComponent(m.date.toISOString())}`}
-                  className="btn secondary icon-btn"
-                  style={{
-                    padding: 0,
-                    width: 40,
-                    height: 40,
-                    fontSize: "1.2rem",
-                    borderRadius: 14,
-                    display: "inline-flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    textDecoration: "none"
-                  }}
-                  title="Briefing Meteo"
-                >
-                  🌤️
-                </Link>
-              )}
-
-              {((m.isDraft && m.date >= today) || (m.type === "REMINDER" && m.date >= today)) ? (
-                <a
-                  className="btn secondary icon-btn"
-                  href={buildCalendarLink(m)}
-                  aria-label="Aggiungi al calendario"
-                  title="Aggiungi al calendario"
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  <CalendarPlusIcon size={18} />
-                </a>
-              ) : null}
-
-              {m.type === "FLIGHT" && m.isDraft && m.userId === user.id ? (
-                <Link
-                  className="btn secondary icon-btn"
-                  href={`/acars/${m.id}`}
-                  aria-label="Apri ACARS"
-                  title="Apri ACARS"
-                >
-                  <AirplaneIcon size={18} />
-                </Link>
-              ) : null}
-
-              <Link
-                className="btn secondary icon-btn"
-                href={m.type === "FLIGHT" ? `/edit-flight/${m.id}` : m.type === "REMINDER" ? `/edit-reminder/${m.id}` : `/edit-payment/${m.id}`}
-                aria-label="Modifica"
-                title="Modifica"
-              >
-                <PencilIcon size={18} />
-              </Link>
-
-              <form action={deleteMovement}>
-                <input type="hidden" name="movementId" value={m.id} />
-                <DeleteMovementButton
-                  iconOnly
-                  confirmMessage={
-                    m.type === "FLIGHT" && m.flight?.partnershipAircraftId
-                      ? "Sei sicuro di voler eliminare questo movimento? Se il volo ha un rifornimento in rotta registrato tra le transazioni della società, verrà rimosso anche quello."
-                      : undefined
-                  }
-                />
-              </form>
-            </div>
-
+          <div className="row-actions">
             {m.type === "FLIGHT" && m.isDraft && m.flight?.partnershipAircraftId && (() => {
               const flightStart = new Date(m.date);
               const flightEnd = new Date(flightStart.getTime() + (m.flight.durationMinutes * 60 * 1000));
@@ -508,30 +411,77 @@ export async function buildLogbookRows(user: LogbookUser, items: LogbookItem[]):
                 return (
                   <Link
                     href={`/societa/${partnershipId}?${queryParams}`}
-                    className="btn"
-                    style={{
-                      padding: "6px 12px",
-                      fontSize: "0.8rem",
-                      lineHeight: 1,
-                      borderRadius: 8,
-                      backgroundColor: "#2563eb",
-                      borderColor: "#2563eb",
-                      color: "white",
-                      fontWeight: 600,
-                      display: "inline-flex",
-                      alignItems: "center",
-                      justifyContent: "center",
-                      height: 38,
-                      textDecoration: "none"
-                    }}
+                    className="row-action primary"
                     title="Prenota l'aereo della società per questo volo"
                   >
-                    📅 Prenota
+                    <span className="row-action-icon">📅</span>
+                    <span>Prenota</span>
                   </Link>
                 );
               }
               return null;
             })()}
+
+            {m.type === "FLIGHT" && m.isDraft && m.userId === user.id ? (
+              <Link
+                className="row-action"
+                href={`/acars/${m.id}`}
+                aria-label="Apri ACARS"
+                title="Apri ACARS"
+              >
+                <span className="row-action-icon"><AirplaneIcon size={18} /></span>
+                <span>Vola</span>
+              </Link>
+            ) : null}
+
+            {m.type === "FLIGHT" && m.isDraft && m.date >= today && (
+              <Link
+                href={`/briefing?icao=${encodeURIComponent(
+                  [m.flight?.takeoffPlace, m.flight?.arrivalPlace].filter(Boolean).join(" - ") || m.notes || settings?.defaultBase || "LIML"
+                )}&date=${encodeURIComponent(m.date.toISOString())}`}
+                className="row-action"
+                title="Briefing Meteo"
+              >
+                <span className="row-action-icon">🌤️</span>
+                <span>Meteo</span>
+              </Link>
+            )}
+
+            {((m.isDraft && m.date >= today) || (m.type === "REMINDER" && m.date >= today)) ? (
+              <a
+                className="row-action"
+                href={buildCalendarLink(m)}
+                aria-label="Aggiungi al calendario"
+                title="Aggiungi al calendario"
+                target="_blank"
+                rel="noreferrer"
+              >
+                <span className="row-action-icon"><CalendarPlusIcon size={18} /></span>
+                <span>Calendario</span>
+              </a>
+            ) : null}
+
+            <Link
+              className="row-action"
+              href={m.type === "FLIGHT" ? `/edit-flight/${m.id}` : m.type === "REMINDER" ? `/edit-reminder/${m.id}` : `/edit-payment/${m.id}`}
+              aria-label="Modifica"
+              title="Modifica"
+            >
+              <span className="row-action-icon"><PencilIcon size={18} /></span>
+              <span>Modifica</span>
+            </Link>
+
+            <form action={deleteMovement}>
+              <input type="hidden" name="movementId" value={m.id} />
+              <DeleteMovementButton
+                labeled
+                confirmMessage={
+                  m.type === "FLIGHT" && m.flight?.partnershipAircraftId
+                    ? "Sei sicuro di voler eliminare questo movimento? Se il volo ha un rifornimento in rotta registrato tra le transazioni della società, verrà rimosso anche quello."
+                    : undefined
+                }
+              />
+            </form>
           </div>
         </td>
       </tr>
@@ -616,71 +566,35 @@ export async function EventProposalRow({ partnershipId, defaultBase }: { partner
       </td>
 
       <td>
-        <div className="row" style={{ gap: 8, flexWrap: "nowrap", whiteSpace: "nowrap" }}>
+        <div className="row-actions">
+          {partnershipId && (
+            <Link
+              href={`/societa/${partnershipId}?${bookingParams}`}
+              className="row-action primary"
+              title="Prenota l'aereo della società per questo evento"
+            >
+              <span className="row-action-icon">📅</span>
+              <span>Prenota</span>
+            </Link>
+          )}
+
           <Link
             href={`/briefing?icao=${encodeURIComponent(eventIcao)}&date=${encodeURIComponent(bookingStart.toISOString())}`}
-            className="btn secondary icon-btn"
-            style={{
-              padding: 0,
-              width: 40,
-              height: 40,
-              fontSize: "1.2rem",
-              borderRadius: 14,
-              display: "inline-flex",
-              alignItems: "center",
-              justifyContent: "center",
-              textDecoration: "none"
-            }}
+            className="row-action"
             title={`Briefing Meteo per ${eventIcao}`}
           >
-            🌤️
+            <span className="row-action-icon">🌤️</span>
+            <span>Meteo</span>
           </Link>
 
           <Link
             href={`/new-flight?${planningParams}`}
-            className="btn icon-btn"
-            style={{
-              padding: 0,
-              width: 40,
-              height: 40,
-              borderRadius: 14,
-              display: "inline-flex",
-              alignItems: "center",
-              justifyContent: "center",
-              textDecoration: "none",
-              backgroundColor: "var(--border)",
-              borderColor: "var(--border)",
-              color: "var(--text)"
-            }}
+            className="row-action"
             title="Aggiungi pianificazione volo per questo evento"
           >
-            <PlusIcon size={18} />
+            <span className="row-action-icon"><PlusIcon size={18} /></span>
+            <span>Pianifica</span>
           </Link>
-
-          {partnershipId && (
-            <Link
-              href={`/societa/${partnershipId}?${bookingParams}`}
-              className="btn"
-              style={{
-                padding: "6px 12px",
-                fontSize: "0.8rem",
-                lineHeight: 1,
-                borderRadius: 8,
-                backgroundColor: "#2563eb",
-                borderColor: "#2563eb",
-                color: "white",
-                fontWeight: 600,
-                display: "inline-flex",
-                alignItems: "center",
-                justifyContent: "center",
-                height: 38,
-                textDecoration: "none"
-              }}
-              title="Prenota l'aereo della società per questo evento"
-            >
-              📅 Prenota
-            </Link>
-          )}
         </div>
       </td>
     </tr>

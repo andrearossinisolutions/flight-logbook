@@ -63,6 +63,22 @@ const fmtHobbs = (m: number | null) => {
   return h ? `${h.hours}:${String(h.minutes).padStart(2, "0")}` : "—";
 };
 const fmtL = (v: number | null) => (v === null ? "—" : `${v} L`);
+const reportOffKey = (id: string) => `acars-report-off-${id}`;
+const readReportOff = (id: string) => {
+  try {
+    return window.localStorage.getItem(reportOffKey(id)) === "1";
+  } catch {
+    return false;
+  }
+};
+const writeReportOff = (id: string, off: boolean) => {
+  try {
+    if (off) window.localStorage.setItem(reportOffKey(id), "1");
+    else window.localStorage.removeItem(reportOffKey(id));
+  } catch {
+    // best effort: senza storage il riporto disattivato non sopravvive al ricaricamento
+  }
+};
 const toNum = (v: string | undefined) => (v === undefined || v === "" ? null : Number(v));
 
 type WakeLockSentinelLike = { release: () => Promise<void>; addEventListener: (t: string, cb: () => void) => void };
@@ -95,6 +111,8 @@ export function AcarsPanel(props: Props) {
   const [nextAt, setNextAt] = useState<number | null>(nextReportAtIso ? new Date(nextReportAtIso).getTime() : null);
   const [keypadOpen, setKeypadOpen] = useState(false);
   const [quickArmed, setQuickArmed] = useState(false);
+  const [clearArmed, setClearArmed] = useState(false);
+  const [reportOff, setReportOff] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
   const [wakeOn, setWakeOn] = useState(false);
@@ -157,6 +175,9 @@ export function AcarsPanel(props: Props) {
 
   const startTimer = (at: Date) => {
     setError(null);
+    setReportOff(false);
+    writeReportOff(movementId, false);
+    setClearArmed(false);
     // Il timer locale parte subito e non dipende dall'esito del salvataggio.
     setNextAt(at.getTime());
     setKeypadOpen(false);
@@ -179,6 +200,7 @@ export function AcarsPanel(props: Props) {
   const quick30 = () => {
     if (!quickArmed) {
       setQuickArmed(true);
+      setClearArmed(false);
       return;
     }
     setQuickArmed(false);
@@ -190,6 +212,35 @@ export function AcarsPanel(props: Props) {
     return () => clearTimeout(id);
   }, [quickArmed]);
 
+  // «Nessun riporto»: stessa conferma a doppio tocco. Il flag resta nel browser (nessuna migration)
+  // e impedisce il riavvio automatico al ricaricamento; si azzera all'atterraggio o al nuovo decollo.
+  const clearReport = () => {
+    if (!clearArmed) {
+      setClearArmed(true);
+      setQuickArmed(false);
+      return;
+    }
+    setClearArmed(false);
+    setQuickArmed(false);
+    setReportOff(true);
+    writeReportOff(movementId, true);
+    setNextAt(null);
+    setKeypadOpen(false);
+    reqRef.current++;
+    startTransition(async () => {
+      try {
+        await clearReportTimer(movementId);
+      } catch {
+        // best effort: il flag locale impedisce comunque il riavvio su questo dispositivo
+      }
+    });
+  };
+  useEffect(() => {
+    if (!clearArmed) return;
+    const id = setTimeout(() => setClearArmed(false), 4000);
+    return () => clearTimeout(id);
+  }, [clearArmed]);
+
   // Il riporto vale solo in volo (decollo registrato, non atterrato): parte a 30 min al decollo, si azzera all'atterraggio.
   const inFlight = !!data.takeoffAt && !data.landingAt;
   const prevInFlight = useRef(inFlight);
@@ -197,6 +248,9 @@ export function AcarsPanel(props: Props) {
     if (inFlight && !prevInFlight.current) {
       start30();
     } else if (!inFlight && prevInFlight.current) {
+      writeReportOff(movementId, false);
+      setReportOff(false);
+      setClearArmed(false);
       setNextAt(null);
       setKeypadOpen(false);
       setQuickArmed(false);
@@ -214,7 +268,10 @@ export function AcarsPanel(props: Props) {
   }, [inFlight]);
   // Già in volo al caricamento ma senza riporto salvato: parte a 30 min.
   useEffect(() => {
-    if (inFlight && nextAt === null) start30();
+    if (inFlight && nextAt === null) {
+      if (readReportOff(movementId)) setReportOff(true);
+      else start30();
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -413,7 +470,14 @@ export function AcarsPanel(props: Props) {
         </div>
       </header>
 
-      {inFlight ? (
+      {inFlight && reportOff ? (
+        <div className="acars-report-off">
+          <span>Riporto disattivato</span>
+          <button type="button" className="acars-cancel" onClick={start30} disabled={pending}>
+            Riattiva ({DEFAULT_REPORT_MINUTES})
+          </button>
+        </div>
+      ) : inFlight ? (
       <>
       <button type="button" className="acars-report-btn" onClick={() => setKeypadOpen(true)}>
         <span className="acars-report-label">Prossimo riporto</span>
@@ -429,6 +493,10 @@ export function AcarsPanel(props: Props) {
 
       <button type="button" className="acars-quick" onClick={quick30} disabled={pending}>
         {quickArmed ? `Tocca ancora per confermare (${DEFAULT_REPORT_MINUTES})` : `Riportato (${DEFAULT_REPORT_MINUTES})`}
+      </button>
+
+      <button type="button" className="acars-quick acars-quick-clear" onClick={clearReport} disabled={pending}>
+        {clearArmed ? "Tocca ancora per confermare" : "Nessun riporto"}
       </button>
       </>
       ) : null}
@@ -559,7 +627,7 @@ export function AcarsPanel(props: Props) {
         </span>
       </footer>
 
-      {keypadOpen && inFlight ? (
+      {keypadOpen && inFlight && !reportOff ? (
         <div className="acars-overlay">
           <AcarsKeypad now={nowDate} pending={pending} onConfirm={startTimer} onCancel={() => setKeypadOpen(false)} />
         </div>
@@ -599,6 +667,9 @@ export function AcarsPanel(props: Props) {
           ) : null}
           <button type="button" className="acars-due-btn" onClick={quick30} disabled={pending}>
             {quickArmed ? `Tocca ancora per confermare (${DEFAULT_REPORT_MINUTES})` : `Riportato (${DEFAULT_REPORT_MINUTES})`}
+          </button>
+          <button type="button" className="acars-due-btn acars-due-btn-clear" onClick={clearReport} disabled={pending}>
+            {clearArmed ? "Tocca ancora per confermare" : "Nessun riporto"}
           </button>
         </div>
       ) : null}
