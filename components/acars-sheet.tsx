@@ -113,7 +113,6 @@ export function AcarsSheet({ title, fields, submitLabel, pending, error, modes, 
             >
               <span className="acars-field-label">
                 {f.label}
-                {f.optional ? " (facoltativo)" : ""}
               </span>
               <span className={"acars-field-value" + (f.key === current?.key && pristine && (values[f.key] ?? "") !== "" ? " selected" : "")}>
                 {display(f, values[f.key] ?? "")}

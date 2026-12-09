@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   addRefuel,
+  clearReportTimer,
   clearTime,
   dismissAcars,
   finalizeFlight,
@@ -93,6 +94,7 @@ export function AcarsPanel(props: Props) {
   const [nowMs, setNowMs] = useState(0);
   const [nextAt, setNextAt] = useState<number | null>(nextReportAtIso ? new Date(nextReportAtIso).getTime() : null);
   const [keypadOpen, setKeypadOpen] = useState(false);
+  const [quickArmed, setQuickArmed] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
   const [wakeOn, setWakeOn] = useState(false);
@@ -171,8 +173,50 @@ export function AcarsPanel(props: Props) {
     });
   };
 
-  const quick30 = () => startTimer(new Date(Date.now() + offsetRef.current + DEFAULT_REPORT_MINUTES * 60000));
+  const start30 = () => startTimer(new Date(Date.now() + offsetRef.current + DEFAULT_REPORT_MINUTES * 60000));
 
+  // Doppio tocco: il primo arma, il secondo conferma; l'armo si annulla dopo 4 secondi.
+  const quick30 = () => {
+    if (!quickArmed) {
+      setQuickArmed(true);
+      return;
+    }
+    setQuickArmed(false);
+    start30();
+  };
+  useEffect(() => {
+    if (!quickArmed) return;
+    const id = setTimeout(() => setQuickArmed(false), 4000);
+    return () => clearTimeout(id);
+  }, [quickArmed]);
+
+  // Il riporto vale solo in volo (decollo registrato, non atterrato): parte a 30 min al decollo, si azzera all'atterraggio.
+  const inFlight = !!data.takeoffAt && !data.landingAt;
+  const prevInFlight = useRef(inFlight);
+  useEffect(() => {
+    if (inFlight && !prevInFlight.current) {
+      start30();
+    } else if (!inFlight && prevInFlight.current) {
+      setNextAt(null);
+      setKeypadOpen(false);
+      setQuickArmed(false);
+      reqRef.current++;
+      startTransition(async () => {
+        try {
+          await clearReportTimer(movementId);
+        } catch {
+          // best effort: fuori volo il valore salvato viene comunque ignorato
+        }
+      });
+    }
+    prevInFlight.current = inFlight;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [inFlight]);
+  // Già in volo al caricamento ma senza riporto salvato: parte a 30 min.
+  useEffect(() => {
+    if (inFlight && nextAt === null) start30();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const openSheet = (next: Sheet) => {
     setSheetError(null);
@@ -290,8 +334,8 @@ export function AcarsPanel(props: Props) {
     const hobbsFields = (min: number | null, label: string, startRef?: number | null): SheetField[] => {
       const h = splitHobbs(min);
       return [
-        { key: "hobbsH", label: `${label} - ore`, kind: "int", optional: true, initial: h ? String(h.hours) : "", hint: startRef != null ? `Partenza ${fmtHobbs(startRef)}` : undefined },
-        { key: "hobbsM", label: `${label} - minuti (0-59)`, kind: "int", optional: true, initial: h ? String(h.minutes) : "" },
+        { key: "hobbsH", label: `${label} ore`, kind: "int", optional: true, initial: h ? String(h.hours) : "", hint: startRef != null ? `Partenza ${fmtHobbs(startRef)}` : undefined },
+        { key: "hobbsM", label: `${label} min`, kind: "int", optional: true, initial: h ? String(h.minutes) : "" },
       ];
     };
     if (sheet.type === "time") {
@@ -300,31 +344,31 @@ export function AcarsPanel(props: Props) {
     }
     if (sheet.type === "start") {
       const fields: SheetField[] = [
-        { key: "fuel", label: "Carburante a bordo", kind: "int", unit: "L", initial: data.fuelStartLiters !== null ? String(data.fuelStartLiters) : defaults.onboard !== null ? String(Math.round(defaults.onboard)) : "", hint: data.enRouteLiters ? "Prima del rifornimento senza taniche" : undefined },
+        { key: "fuel", label: "A bordo", kind: "int", unit: "L", initial: data.fuelStartLiters !== null ? String(data.fuelStartLiters) : defaults.onboard !== null ? String(Math.round(defaults.onboard)) : "", hint: data.enRouteLiters ? "Prima del rifornimento senza taniche" : undefined },
       ];
-      if (isCompany) fields.push({ key: "hangar", label: "Carburante in hangar", kind: "int", unit: "L", optional: true, initial: data.fuelHangarStartLiters !== null ? String(data.fuelHangarStartLiters) : defaults.hangar !== null ? String(Math.round(defaults.hangar)) : "" });
-      fields.push(...hobbsFields(data.hobbsStartMinutes ?? suggestedHobbsStartMinutes, "Orametro partenza"));
+      if (isCompany) fields.push({ key: "hangar", label: "Hangar", kind: "int", unit: "L", optional: true, initial: data.fuelHangarStartLiters !== null ? String(data.fuelHangarStartLiters) : defaults.hangar !== null ? String(Math.round(defaults.hangar)) : "" });
+      fields.push(...hobbsFields(data.hobbsStartMinutes ?? suggestedHobbsStartMinutes, "Orametro"));
       return { title: phase === "PRE" ? "Avvia volo" : "Dati di partenza", submit: phase === "PRE" ? "Avvia" : "Salva", fields };
     }
     if (sheet.type === "hobbsStart") {
-      return { title: "Orametro di partenza", submit: "Salva", fields: hobbsFields(data.hobbsStartMinutes ?? suggestedHobbsStartMinutes, "Orametro partenza") };
+      return { title: "Orametro di partenza", submit: "Salva", fields: hobbsFields(data.hobbsStartMinutes ?? suggestedHobbsStartMinutes, "Orametro") };
     }
     if (sheet.type === "arrival") {
       const fields: SheetField[] = [
-        { key: "fuel", label: "Carburante a bordo all'arrivo", kind: "int", unit: "L", initial: data.fuelEndLiters !== null ? String(data.fuelEndLiters) : "", hint: data.enRouteLiters ? "Dopo il rifornimento senza taniche" : "Prima di un rifornimento da taniche" },
+        { key: "fuel", label: "A bordo (arrivo)", kind: "int", unit: "L", initial: data.fuelEndLiters !== null ? String(data.fuelEndLiters) : "", hint: data.enRouteLiters ? "Dopo il rifornimento senza taniche" : "Prima di un rifornimento da taniche" },
       ];
-      if (isCompany) fields.push({ key: "hangar", label: "Carburante in hangar a fine volo", kind: "int", unit: "L", optional: true, initial: data.fuelHangarEndLiters !== null ? String(data.fuelHangarEndLiters) : "" });
-      fields.push(...hobbsFields(data.hobbsEndMinutes, "Orametro arrivo", data.hobbsStartMinutes));
+      if (isCompany) fields.push({ key: "hangar", label: "Hangar (fine)", kind: "int", unit: "L", optional: true, initial: data.fuelHangarEndLiters !== null ? String(data.fuelHangarEndLiters) : "" });
+      fields.push(...hobbsFields(data.hobbsEndMinutes, "Orametro", data.hobbsStartMinutes));
       return { title: "Dati di arrivo", submit: "Salva", fields };
     }
     // Rifornimento: due tastoni (con taniche di società / senza taniche)
-    const fields: SheetField[] = [{ key: "liters", label: "Litri riforniti", kind: "int", unit: "L", initial: "" }];
+    const fields: SheetField[] = [{ key: "liters", label: "Riforniti", kind: "int", unit: "L", initial: "" }];
     if (refuelMode === "tanks") {
-      fields.push({ key: "tanks", label: "Litri nelle taniche prima", kind: "int", unit: "L", initial: defaults.hangar !== null ? String(Math.round(defaults.hangar)) : "" });
+      fields.push({ key: "tanks", label: "Taniche prima", kind: "int", unit: "L", initial: defaults.hangar !== null ? String(Math.round(defaults.hangar)) : "" });
       const aboard = sheet.when === "after" && data.fuelEndLiters !== null ? data.fuelEndLiters : sheet.when === "before" && data.fuelStartLiters !== null ? data.fuelStartLiters : defaults.onboard;
-      fields.push({ key: "aircraft", label: "Litri a bordo prima", kind: "int", unit: "L", initial: aboard !== null ? String(Math.round(aboard)) : "" });
+      fields.push({ key: "aircraft", label: "A bordo prima", kind: "int", unit: "L", initial: aboard !== null ? String(Math.round(aboard)) : "" });
     } else if (priceNeeded) {
-      fields.push({ key: "price", label: "Prezzo totale pagato", kind: "cents", unit: "euro", initial: "" });
+      fields.push({ key: "price", label: "Prezzo", kind: "cents", unit: "euro", initial: "" });
     }
     return {
       title: sheet.when === "before" ? "Rifornimento prima del decollo" : "Rifornimento dopo l'atterraggio",
@@ -344,7 +388,7 @@ export function AcarsPanel(props: Props) {
   const burn = realBurnLiters({ fuelStartLiters: data.fuelStartLiters, fuelEnRouteLiters: data.enRouteLiters, fuelEndLiters: data.fuelEndLiters });
   const durationMin = data.hobbsStartMinutes !== null && data.hobbsEndMinutes !== null ? data.hobbsEndMinutes - data.hobbsStartMinutes : null;
 
-  const remaining = mounted && nextAt !== null ? nextAt - nowMs : null;
+  const remaining = inFlight && mounted && nextAt !== null ? nextAt - nowMs : null;
   const level = timerLevel(remaining);
   const nowDate = new Date(nowMs);
   const route = [takeoffPlace, arrivalPlace].filter(Boolean).join(" → ") || "—";
@@ -369,6 +413,8 @@ export function AcarsPanel(props: Props) {
         </div>
       </header>
 
+      {inFlight ? (
+      <>
       <button type="button" className="acars-report-btn" onClick={() => setKeypadOpen(true)}>
         <span className="acars-report-label">Prossimo riporto</span>
         {remaining === null ? (
@@ -382,9 +428,10 @@ export function AcarsPanel(props: Props) {
       </button>
 
       <button type="button" className="acars-quick" onClick={quick30} disabled={pending}>
-        Riportato ({DEFAULT_REPORT_MINUTES})
+        {quickArmed ? `Tocca ancora per confermare (${DEFAULT_REPORT_MINUTES})` : `Riportato (${DEFAULT_REPORT_MINUTES})`}
       </button>
-
+      </>
+      ) : null}
 
       <section className="acars-steps" aria-label="Stati del volo">
         {finalResult?.ok && finalResult.confirmed ? (
@@ -512,7 +559,7 @@ export function AcarsPanel(props: Props) {
         </span>
       </footer>
 
-      {keypadOpen ? (
+      {keypadOpen && inFlight ? (
         <div className="acars-overlay">
           <AcarsKeypad now={nowDate} pending={pending} onConfirm={startTimer} onCancel={() => setKeypadOpen(false)} />
         </div>
@@ -551,7 +598,7 @@ export function AcarsPanel(props: Props) {
             </div>
           ) : null}
           <button type="button" className="acars-due-btn" onClick={quick30} disabled={pending}>
-            Riportato ({DEFAULT_REPORT_MINUTES})
+            {quickArmed ? `Tocca ancora per confermare (${DEFAULT_REPORT_MINUTES})` : `Riportato (${DEFAULT_REPORT_MINUTES})`}
           </button>
         </div>
       ) : null}

@@ -447,7 +447,7 @@ export async function buildLogbookRows(user: LogbookUser, items: LogbookItem[]):
                 </a>
               ) : null}
 
-              {m.type === "FLIGHT" && m.isDraft && m.userId === user.id && user.acarsEnabled ? (
+              {m.type === "FLIGHT" && m.isDraft && m.userId === user.id ? (
                 <Link
                   className="btn secondary icon-btn"
                   href={`/acars/${m.id}`}

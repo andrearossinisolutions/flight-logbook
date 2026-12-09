@@ -2642,11 +2642,13 @@ textarea {
 /* ACARS: stati del volo, fogli dal basso, riepilogo */
 .acars-steps { flex: 1 1 auto; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; user-select: none; -webkit-user-select: none; }
 .acars-pre { display: flex; flex-direction: column; gap: 12px; flex: 1 1 auto; justify-content: center; }
-.acars-big { min-height: 64px; border: 2px solid var(--border); border-radius: 18px; background: white; color: var(--text); font-size: 1.25rem; font-weight: 700; cursor: pointer; touch-action: manipulation; }
+.acars-big { min-height: clamp(80px, 12dvh, 120px); font-size: 1.5rem; border: 2px solid var(--border); border-radius: 18px; background: white; color: var(--text); font-weight: 700; cursor: pointer; touch-action: manipulation; }
 .acars-big:disabled { opacity: 0.6; }
+.acars-pre .acars-big { flex: 1 1 auto; min-height: clamp(96px, 20dvh, 220px); font-size: 1.6rem; }
 .acars-big-primary { background: var(--primary); border-color: var(--primary); color: white; }
 .acars-row { display: flex; gap: 8px; align-items: stretch; }
 .acars-row-main { flex: 1 1 auto; display: flex; justify-content: space-between; align-items: center; gap: 8px; min-height: 52px; padding: 0 14px; border: 1px solid var(--border); border-radius: 14px; background: white; color: var(--text); font: inherit; font-size: 1rem; cursor: pointer; touch-action: manipulation; text-align: left; }
+.acars-row-main span, .acars-row-main b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .acars-row-main b { font-variant-numeric: tabular-nums; font-size: 1.1rem; }
 .acars-row-info { padding: 6px 4px; color: var(--muted); font-size: 0.9rem; }
 .acars-now { flex: 0 0 auto; min-width: 92px; border: 0; border-radius: 14px; background: var(--primary); color: white; font-weight: 800; font-size: 1rem; cursor: pointer; touch-action: manipulation; }
@@ -2668,8 +2670,9 @@ textarea {
 .acars-sheet-fields { display: flex; flex-direction: column; gap: 6px; }
 .acars-field { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 4px 8px; padding: 8px 12px; border: 2px solid var(--border); border-radius: 14px; background: white; color: var(--text); font: inherit; cursor: pointer; text-align: left; }
 .acars-field.active { border-color: var(--primary); }
-.acars-field-label { font-size: 0.9rem; color: var(--muted); }
-.acars-field-value { font-size: 1.6rem; font-weight: 800; font-variant-numeric: tabular-nums; border-radius: 8px; padding: 0 6px; }
+.acars-field { flex-wrap: wrap; }
+.acars-field-label { font-size: 0.9rem; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 1 1 auto; }
+.acars-field-value { white-space: nowrap; flex: 0 0 auto; font-size: 1.6rem; font-weight: 800; font-variant-numeric: tabular-nums; border-radius: 8px; padding: 0 6px; }
 .acars-field-value small { font-size: 0.9rem; font-weight: 600; color: var(--muted); }
 .acars-field-value.selected { background: #cfe3ff; }
 .acars-field-hint { flex-basis: 100%; font-size: 0.8rem; color: var(--muted); }

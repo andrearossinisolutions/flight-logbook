@@ -24,14 +24,11 @@ type SetResult =
 
 const TOLERANCE_MS = 10_000;
 const MAX_AHEAD_MS = 24 * 60 * 60 * 1000;
-const ACARS_DISABLED_MSG = "ACARS non abilitato per questo utente.";
 
 // Niente redirect: se la sessione è scaduta si restituisce un errore e il client mostra il messaggio.
 async function getOwnedPlannedFlight(movementId: string) {
   const session = await getSessionFromCookie();
   if (!session) return { error: "Sessione scaduta: accedi di nuovo (il timer locale continua)." } as const;
-  const owner = await prisma.user.findUnique({ where: { id: session.userId }, select: { acarsEnabled: true } });
-  if (!owner?.acarsEnabled) return { error: ACARS_DISABLED_MSG } as const;
   const movement = await prisma.movement.findFirst({
     where: { id: movementId, userId: session.userId, type: "FLIGHT", isDraft: true },
     include: { flight: { select: { id: true } } },
@@ -105,8 +102,6 @@ async function toAcarsData(session: AcarsSession | null): Promise<AcarsData> {
 async function loadContext(movementId: string) {
   const auth = await getSessionFromCookie();
   if (!auth) return { error: "Sessione scaduta: accedi di nuovo." } as const;
-  const owner = await prisma.user.findUnique({ where: { id: auth.userId }, select: { acarsEnabled: true } });
-  if (!owner?.acarsEnabled) return { error: ACARS_DISABLED_MSG } as const;
   const movement = await prisma.movement.findFirst({
     where: { id: String(movementId), userId: auth.userId, type: "FLIGHT", isDraft: true },
     include: {

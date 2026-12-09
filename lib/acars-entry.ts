@@ -6,13 +6,12 @@ const NOT_STARTED_LATE_MS = 1 * HOUR;
 const IN_PROGRESS_MAX_MS = 12 * HOUR;
 
 /**
- * Volo da aprire in automatico nell'ACARS (solo utenti abilitati, solo proprietario).
+ * Volo da aprire in automatico nell'ACARS (solo proprietario).
  * - in corso (avviato, senza motore spento né atterraggio): fino a 12 ore dall'avvio, anche se era stato premuto «Esci»;
  * - mai avviato: da 3 ore prima a 1 ora dopo l'orario pianificato, salvo «Esci» già premuto.
  * Più voli: il più vicino a ora, a parità quello già avviato.
  */
-export async function findAcarsAutoOpenCandidate(user: { id: string; acarsEnabled: boolean }, now = new Date()): Promise<string | null> {
-  if (!user.acarsEnabled) return null;
+export async function findAcarsAutoOpenCandidate(user: { id: string }, now = new Date()): Promise<string | null> {
   const nowMs = now.getTime();
   const movements = await prisma.movement.findMany({
     where: {

@@ -16,7 +16,6 @@ export const dynamic = "force-dynamic";
 export default async function AcarsPage({ params }: { params: Promise<{ movementId: string }> }) {
   const { movementId } = await params;
   const user = await requireUser();
-  if (!user.acarsEnabled) redirect("/logbook");
 
   const movement = await prisma.movement.findFirst({
     where: { id: movementId, userId: user.id, type: "FLIGHT", isDraft: true },
