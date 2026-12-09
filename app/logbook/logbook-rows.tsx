@@ -570,11 +570,20 @@ export async function EventProposalRow({ partnershipId, defaultBase }: { partner
       </td>
 
       <td>
-        <div className="row-actions">
+        <div className="row-actions row-actions-event">
+          <Link
+            href={`/new-flight?${planningParams}`}
+            className="row-action row-action-fly"
+            title="Aggiungi pianificazione volo per questo evento"
+          >
+            <span className="row-action-icon"><PlusIcon size={18} /></span>
+            <span>Pianifica</span>
+          </Link>
+
           {partnershipId && (
             <Link
               href={`/societa/${partnershipId}?${bookingParams}`}
-              className="row-action primary"
+              className="row-action row-action-compact primary"
               title="Prenota l'aereo della società per questo evento"
             >
               <span className="row-action-icon">📅</span>
@@ -584,20 +593,11 @@ export async function EventProposalRow({ partnershipId, defaultBase }: { partner
 
           <Link
             href={`/briefing?icao=${encodeURIComponent(eventIcao)}&date=${encodeURIComponent(bookingStart.toISOString())}`}
-            className="row-action"
+            className="row-action row-action-compact"
             title={`Briefing Meteo per ${eventIcao}`}
           >
             <span className="row-action-icon">🌤️</span>
             <span>Meteo</span>
-          </Link>
-
-          <Link
-            href={`/new-flight?${planningParams}`}
-            className="row-action"
-            title="Aggiungi pianificazione volo per questo evento"
-          >
-            <span className="row-action-icon"><PlusIcon size={18} /></span>
-            <span>Pianifica</span>
           </Link>
         </div>
       </td>

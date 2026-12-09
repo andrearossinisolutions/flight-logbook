@@ -33,48 +33,51 @@ export function DashboardQuickActions({ hasPartnership }: { hasPartnership: bool
   return (
     <div className="quick-actions-wrap">
       <div className="quick-actions">
-        <Link href="/new-flight" className="quick-action-card quick-action-flight" title="Aggiungi volo passato" aria-label="Aggiungi volo passato">
-          <CardContent icon="✈️" full="Aggiungi volo passato" short="Volo passato" />
-        </Link>
-        {hasPartnership && (
-          <Link
-            href={"/new-refuel" as Route}
-            className="quick-action-card quick-action-flight"
-            title="Registra rifornimento Società"
-            aria-label="Registra rifornimento Società"
-          >
-            <CardContent icon="⛽" full="Registra rifornimento Società" short="Rifornimento" />
+        <div className="quick-actions-small">
+          {hasPartnership && (
+            <Link
+              href={"/new-refuel" as Route}
+              className="quick-action-card"
+              title="Registra rifornimento Società"
+              aria-label="Registra rifornimento Società"
+            >
+              <CardContent icon="⛽" full="Registra rifornimento Società" short="Rifornimento" />
+            </Link>
+          )}
+          <Link href="/new-payment" className="quick-action-card" title="Registra pagamento" aria-label="Registra pagamento">
+            <CardContent icon="💶" full="Registra pagamento" short="Pagamento" />
           </Link>
-        )}
-        <Link
-          href={"/new-flight?prefillIsDraft=true" as Route}
-          className="quick-action-card quick-action-flight"
-          title="Pianifica volo"
-          aria-label="Pianifica volo"
-        >
-          <CardContent icon="📅" full="Pianifica volo" short="Pianifica" />
-        </Link>
-        <span className="quick-actions-break" aria-hidden="true" />
-        <Link href="/new-payment" className="quick-action-card" title="Registra pagamento" aria-label="Registra pagamento">
-          <CardContent icon="💶" full="Registra pagamento" short="Pagamento" />
-        </Link>
-        <Link href="/new-reminder" className="quick-action-card" title="Aggiungi promemoria" aria-label="Aggiungi promemoria">
-          <CardContent icon="🔔" full="Aggiungi promemoria" short="Promemoria" />
-        </Link>
-        <button
-          type="button"
-          className={`quick-action-card ${activeFilter ? "active" : ""}`}
-          aria-expanded={panelOpen}
-          aria-controls="quick-filter-panel"
-          title="Filtra movimenti"
-          aria-label="Filtra movimenti"
-          onClick={() => setFilterOpen((v) => !v)}
-        >
-          <CardContent icon="🔍" full="Filtra movimenti" short="Filtra" />
-        </button>
-        <Link href={"/print-logbook" as Route} className="quick-action-card" title="Stampa logbook" aria-label="Stampa logbook">
-          <CardContent icon="🖨️" full="Stampa logbook" short="Stampa" />
-        </Link>
+          <Link href="/new-reminder" className="quick-action-card" title="Aggiungi promemoria" aria-label="Aggiungi promemoria">
+            <CardContent icon="🔔" full="Aggiungi promemoria" short="Promemoria" />
+          </Link>
+          <button
+            type="button"
+            className={`quick-action-card ${activeFilter ? "active" : ""}`}
+            aria-expanded={panelOpen}
+            aria-controls="quick-filter-panel"
+            title="Filtra movimenti"
+            aria-label="Filtra movimenti"
+            onClick={() => setFilterOpen((v) => !v)}
+          >
+            <CardContent icon="🔍" full="Filtra movimenti" short="Filtra" />
+          </button>
+          <Link href={"/print-logbook" as Route} className="quick-action-card" title="Stampa logbook" aria-label="Stampa logbook">
+            <CardContent icon="🖨️" full="Stampa logbook" short="Stampa" />
+          </Link>
+        </div>
+        <div className="quick-actions-big">
+          <Link href="/new-flight" className="quick-action-card" title="Aggiungi volo passato" aria-label="Aggiungi volo passato">
+            <CardContent icon="✈️" full="Aggiungi volo" short="Aggiungi volo" />
+          </Link>
+          <Link
+            href={"/new-flight?prefillIsDraft=true" as Route}
+            className="quick-action-card"
+            title="Pianifica volo"
+            aria-label="Pianifica volo"
+          >
+            <CardContent icon="📅" full="Pianifica" short="Pianifica" />
+          </Link>
+        </div>
       </div>
 
       {panelOpen && (

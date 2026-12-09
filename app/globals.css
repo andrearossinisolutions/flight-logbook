@@ -1091,18 +1091,7 @@ textarea {
     font-size: 0.85rem;
   }
 
-  .dashboard-container .dashboard-registry-table .table tr td:nth-child(5) .row-action-fly .row-action.row-action-fly {
-  background: var(--primary);
-  border-color: var(--primary);
-  color: #fff;
-}
-
-.row-action.row-action-fly:hover {
-  background: var(--primary-strong);
-  border-color: var(--primary-strong);
-}
-
-.row-action-icon {
+  .dashboard-container .dashboard-registry-table .table tr td:nth-child(5) .row-action-fly .row-action-icon {
     font-size: 1.4rem;
     height: 24px;
   }
@@ -1120,7 +1109,7 @@ textarea {
 
   .dashboard-container .dashboard-registry-table .table tr td:nth-child(5) .row-actions-secondary .row-action {
     min-width: 0;
-    padding: 6px 4px;
+    padding: 6px 2px;
     overflow: hidden;
   }
 
@@ -1129,6 +1118,8 @@ textarea {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+    font-size: 0.62rem;
+    letter-spacing: normal;
   }
 }
 
@@ -1224,6 +1215,38 @@ textarea {
   border-color: #1d4ed8;
 }
 
+.row-action.row-action-fly {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: #fff;
+}
+
+.row-action.row-action-fly:hover {
+  background: var(--primary-strong);
+  border-color: var(--primary-strong);
+}
+
+/* Card evento: Pianifica grande che occupa lo spazio rimasto, Prenota e Meteo compatti */
+.row-actions.row-actions-event {
+  flex-wrap: nowrap;
+}
+
+.row-actions.row-actions-event .row-action-fly {
+  flex: 1 1 auto;
+  min-height: 64px;
+  font-size: 0.85rem;
+}
+
+.row-actions.row-actions-event .row-action-fly .row-action-icon {
+  font-size: 1.4rem;
+  height: 24px;
+}
+
+.row-actions.row-actions-event .row-action-compact {
+  flex: 0 0 auto;
+  min-width: 0;
+}
+
 .row-action-icon {
   font-size: 1.15rem;
   line-height: 1;
@@ -1242,17 +1265,26 @@ textarea {
 
 .quick-actions {
   display: flex;
-  flex-wrap: nowrap;
+  flex-direction: column;
   gap: 8px;
-  align-items: stretch;
-  overflow-x: auto;
-  scrollbar-width: thin;
   padding: 5px;
+}
+
+.quick-actions-small {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 6px;
+  align-items: stretch;
+}
+
+.quick-actions-big {
+  display: flex;
+  gap: 8px;
 }
 
 .quick-action-card {
   flex: 1 1 0;
-  min-width: 40px;
+  min-width: 0;
   min-height: 44px;
   display: flex;
   flex-direction: column;
@@ -1285,6 +1317,21 @@ textarea {
   outline-offset: 2px;
 }
 
+.quick-actions-big .quick-action-card {
+  flex-direction: row;
+  gap: 10px;
+  min-height: 64px;
+  background: #2563eb;
+  border-color: #2563eb;
+  color: #fff;
+  font-size: 0.95rem;
+}
+
+.quick-actions-big .quick-action-card:hover {
+  background: #1d4ed8;
+  border-color: #1d4ed8;
+}
+
 .quick-action-card.active {
   background: rgba(2, 132, 199, 0.1);
   border-color: #0284c7;
@@ -1304,36 +1351,28 @@ textarea {
   hyphens: auto;
 }
 
-/* Schermi stretti: griglia a 4 colonne, icona + etichetta corta, su più righe */
-@media (max-width: 519px) {
-  .quick-actions {
+/* Schermi stretti: label corte e compatte su una riga; sotto 340px vanno a capo */
+@media (max-width: 768px) {
+  .quick-actions-small .quick-action-card {
+    padding: 6px 1px;
+    font-size: 0.62rem;
+    letter-spacing: normal;
+  }
+  .quick-actions-small .quick-action-icon {
+    font-size: 1.35rem;
+  }
+}
+
+@media (max-width: 340px) {
+  .quick-actions-small {
     flex-wrap: wrap;
-    overflow-x: visible;
-    gap: 6px;
   }
-  .quick-action-card {
-    flex: 1 1 calc(25% - 6px);
-    min-width: 0;
-    min-height: 56px;
-    font-size: 0.7rem;
-  }
-  .quick-action-card.quick-action-flight {
+  .quick-actions-small .quick-action-card {
     flex: 1 1 calc(33.333% - 6px);
-  }
-  .quick-actions-break {
-    display: block;
-    flex-basis: 100%;
-    width: 0;
-    height: 0;
-    margin-top: -6px;
   }
 }
 
 .quick-action-label-full {
-  display: none;
-}
-
-.quick-actions-break {
   display: none;
 }
 
