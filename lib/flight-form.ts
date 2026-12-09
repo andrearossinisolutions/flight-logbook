@@ -15,6 +15,8 @@ export type FlightFormValues = {
   overflightPlaces: string;
   engineOn: string;
   engineOff: string;
+  takeoffAt: string;
+  landingAt: string;
   passengerName: string;
   instructorName: string;
   instructorMinutes: string;
@@ -92,6 +94,9 @@ export function parseFlightFormData(formData: FormData) {
     "L'ora motore spento"
   );
 
+  const takeoffAt = parseOptionalDateTime(formData.get("takeoffAt"), "L'ora di decollo");
+  const landingAt = parseOptionalDateTime(formData.get("landingAt"), "L'ora di atterraggio");
+
   const inputModeRaw = String(formData.get("inputMode") ?? FlightInputMode.MANUAL);
   const inputMode: FlightInputMode =
     inputModeRaw === FlightInputMode.HOBBS
@@ -124,6 +129,10 @@ export function parseFlightFormData(formData: FormData) {
     throw new Error(
       "L'ora motore spento deve essere successiva a quella motore acceso."
     );
+  }
+
+  if (takeoffAt && landingAt && landingAt < takeoffAt) {
+    throw new Error("L'ora di atterraggio deve essere successiva a quella di decollo.");
   }
 
   const warmupMinutes = toInt(formData.get("warmupMinutes"));
@@ -204,6 +213,8 @@ export function parseFlightFormData(formData: FormData) {
     overflightPlaces: intermediatePlacesRaw ? overflightPlacesRaw || null : null,
     engineOn,
     engineOff,
+    takeoffAt,
+    landingAt,
     inputMode,
     durationMinutes,
     hobbsStartMinutes,
@@ -240,6 +251,8 @@ export function buildFlightInitialValues(args: {
     overflightPlaces?: string | null;
     engineOn: Date | null;
     engineOff: Date | null;
+    takeoffAt?: Date | null;
+    landingAt?: Date | null;
     passengerName: string | null;
     instructorName: string | null;
     instructorMinutes: number | null;
@@ -275,6 +288,8 @@ export function buildFlightInitialValues(args: {
     overflightPlaces: flight.overflightPlaces ?? "",
     engineOn: formatDateTimeInput(flight.engineOn),
     engineOff: formatDateTimeInput(flight.engineOff),
+    takeoffAt: formatDateTimeInput(flight.takeoffAt ?? null),
+    landingAt: formatDateTimeInput(flight.landingAt ?? null),
     passengerName: flight.passengerName ?? "",
     instructorName: flight.instructorName ?? "",
     instructorMinutes: String(flight.instructorMinutes ?? 0),

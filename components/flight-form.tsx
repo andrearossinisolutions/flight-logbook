@@ -82,6 +82,8 @@ function buildInitialValues(
     overflightPlaces: initialValues?.overflightPlaces ?? "",
     engineOn: initialValues?.engineOn ?? "",
     engineOff: initialValues?.engineOff ?? "",
+    takeoffAt: initialValues?.takeoffAt ?? "",
+    landingAt: initialValues?.landingAt ?? "",
     passengerName: initialValues?.passengerName ?? "",
     instructorName: initialValues?.instructorName ?? "",
     instructorMinutes: initialValues?.instructorMinutes ?? "",
@@ -161,6 +163,8 @@ export default function FlightForm({
   const [arrivalPlace, setArrivalPlace] = useState(initial.arrivalPlace);
   const [engineOn, setEngineOn] = useState(initial.engineOn);
   const [engineOff, setEngineOff] = useState(initial.engineOff);
+  const [takeoffAt, setTakeoffAt] = useState(initial.takeoffAt);
+  const [landingAt, setLandingAt] = useState(initial.landingAt);
 
   const [rentalRate, setRentalRate] = useState(initial.rentalRateApplied);
   const [instructorRate, setInstructorRate] = useState(initial.instructorRateApplied);
@@ -1126,7 +1130,7 @@ export default function FlightForm({
             </div>
           )}
 
-          {insertMode === "PAST" && <>
+          {insertMode === "PAST" ? (
             <div className="grid grid-2" style={{ marginTop: "16px" }}>
               <div className="field">
                 <label htmlFor="engineOn">Accensione motore</label>
@@ -1139,7 +1143,28 @@ export default function FlightForm({
                   onChange={(e) => setEngineOn(e.target.value)}
                 />
               </div>
-
+              <div className="field">
+                <label htmlFor="takeoffAt">Decollo</label>
+                <input
+                  className="input"
+                  id="takeoffAt"
+                  name="takeoffAt"
+                  type="datetime-local"
+                  value={takeoffAt}
+                  onChange={(e) => setTakeoffAt(e.target.value)}
+                />
+              </div>
+              <div className="field">
+                <label htmlFor="landingAt">Atterraggio</label>
+                <input
+                  className="input"
+                  id="landingAt"
+                  name="landingAt"
+                  type="datetime-local"
+                  value={landingAt}
+                  onChange={(e) => setLandingAt(e.target.value)}
+                />
+              </div>
               <div className="field">
                 <label htmlFor="engineOff">Spegnimento motore</label>
                 <input
@@ -1152,7 +1177,15 @@ export default function FlightForm({
                 />
               </div>
             </div>
-          </>}
+          ) : (
+            // Bozza: gli orari registrati dall'ACARS non devono andare persi al salvataggio.
+            <>
+              <input type="hidden" name="engineOn" value={engineOn} />
+              <input type="hidden" name="takeoffAt" value={takeoffAt} />
+              <input type="hidden" name="landingAt" value={landingAt} />
+              <input type="hidden" name="engineOff" value={engineOff} />
+            </>
+          )}
         </div>
 
         {insertMode === "PAST" && (
@@ -1290,7 +1323,7 @@ export default function FlightForm({
                   }
                 />
                 <span className="muted" style={{ fontSize: 12, marginTop: 4 }}>
-                  Litri nelle taniche dell&apos;hangar a fine volo. Aggiorna la barra «In hangar» senza registrare un rifornimento.
+                  Litri nelle taniche dell&apos;hangar a fine volo, da leggere dopo l&apos;eventuale rifornimento dalle taniche. Aggiorna la barra «In hangar» senza registrare un rifornimento.
                 </span>
               </div>
             </div>

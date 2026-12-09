@@ -447,6 +447,17 @@ export async function buildLogbookRows(user: LogbookUser, items: LogbookItem[]):
                 </a>
               ) : null}
 
+              {m.type === "FLIGHT" && m.isDraft && m.userId === user.id && user.acarsEnabled ? (
+                <Link
+                  className="btn secondary icon-btn"
+                  href={`/acars/${m.id}`}
+                  aria-label="Apri ACARS"
+                  title="Apri ACARS"
+                >
+                  <AirplaneIcon size={18} />
+                </Link>
+              ) : null}
+
               <Link
                 className="btn secondary icon-btn"
                 href={m.type === "FLIGHT" ? `/edit-flight/${m.id}` : m.type === "REMINDER" ? `/edit-reminder/${m.id}` : `/edit-payment/${m.id}`}

@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { getSessionFromCookie } from "@/lib/auth";
-import { prisma } from "@/lib/prisma";
+import { getLastHobbs } from "@/lib/last-hobbs";
 
 export async function GET(request: Request) {
   const session = await getSessionFromCookie();
@@ -15,24 +15,7 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: "Registration is required" }, { status: 400 });
   }
 
-  const lastFlight = await prisma.flight.findFirst({
-    where: {
-      aircraftRegistration: registration.toUpperCase(),
-      movement: {
-        isDraft: false,
-      },
-    },
-    orderBy: {
-      movement: {
-        date: "desc",
-      },
-    },
-    select: {
-      id: true,
-      inputMode: true,
-      hobbsEndMinutes: true,
-    },
-  });
+  const lastFlight = await getLastHobbs(registration);
 
   if (!lastFlight) {
     return NextResponse.json({ lastFlight: null });

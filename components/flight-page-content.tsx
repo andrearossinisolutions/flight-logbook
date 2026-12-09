@@ -13,14 +13,12 @@ import {
 import { defaultWarmupMinutesForDate, formatDateTimeInput, parseRomeDateTime } from "@/lib/utils";
 import { MovementType, Prisma } from "@prisma/client";
 import {
-  aircraftLimit,
-  companyFlightCost,
   fuelExpenseDescription,
   parseNonNegative,
   realBurnLiters,
   resolveFuelPriceSnapshot,
-  tanksLimit,
 } from "@/lib/fuel";
+import { computeCompanyCosts, isFuelExpenseEligible, validateFuelLimits } from "@/lib/flight-costs";
 
 type FlightPageContentProps =
   | {
@@ -59,7 +57,7 @@ export default async function FlightPageContent(
   if (props.mode === "edit") {
     const m = await prisma.movement.findUnique({
       where: { id: props.movementId },
-      include: { flight: { include: { gpxFiles: { select: { id: true, name: true } } } } }
+      include: { flight: { include: { gpxFiles: { select: { id: true, name: true } }, acarsSession: true } } }
     });
     if (m && m.type === "FLIGHT") {
       let isAuthorized = m.userId === user.id;
@@ -283,31 +281,18 @@ export default async function FlightPageContent(
       fuelHangarLiters: partnershipAircraft ? parsed.fuelHangarLiters : null,
     };
     if (partnershipAircraft) {
-      const limit = aircraftLimit(partnershipAircraft.tankCapacityLiters);
-      const labels: Array<[number | null, string]> = [
-        [fuelInput.fuelStartLiters, "Carburante alla partenza"],
-        [fuelInput.fuelEnRouteLiters, "Rifornimento in rotta"],
-        [fuelInput.fuelEndLiters, "Carburante all'arrivo"],
-      ];
-      for (const [value, label] of labels) {
-        if (value !== null && value > limit) {
-          throw new Error(`${label}: il valore massimo è ${limit}.`);
-        }
-      }
-      const hangarLimit = tanksLimit(partnershipAircraft.hangarCapacityLiters);
-      if (fuelInput.fuelHangarLiters !== null && fuelInput.fuelHangarLiters > hangarLimit) {
-        throw new Error(`Carburante in hangar: il valore massimo è ${hangarLimit}.`);
-      }
+      validateFuelLimits(partnershipAircraft, fuelInput);
     }
     const hasRealFuel = !!partnershipAircraft && realBurnLiters(fuelInput) !== null;
 
     // Rifornimento in rotta come transazione della società: solo cassa comune disattivata, volo passato, litri > 0.
-    const fuelExpenseEligible =
-      !isWorkshop &&
-      !!partnershipAircraft &&
-      partnershipAircraft.disableSharedFund &&
-      !parsed.isDraft &&
-      (fuelInput.fuelEnRouteLiters ?? 0) > 0;
+    const fuelExpenseEligible = isFuelExpenseEligible({
+      isWorkshop,
+      isCompanyAircraft: !!partnershipAircraft,
+      disableSharedFund: !!partnershipAircraft?.disableSharedFund,
+      isDraft: parsed.isDraft,
+      enRouteLiters: fuelInput.fuelEnRouteLiters,
+    });
     let fuelExpenseAmount: number | null = null;
     if (fuelExpenseEligible && formData.get("addFuelExpense") === "on") {
       fuelExpenseAmount = parseNonNegative(formData.get("fuelExpenseAmount"), "Prezzo pagato", {
@@ -345,25 +330,17 @@ export default async function FlightPageContent(
     }
 
     function companyCosts(fuelPriceApplied: number | null) {
-      // Volo officina: costo a carico di tutti i soci, a 0 per il pilota (resta solo l'istruttore)
-      if (isWorkshop) {
-        return { rentalCost: 0, totalCost: parsed.instructorCost };
-      }
-      // Con dati reali validi e prezzo salvato il costo del volo si ricalcola con la funzione condivisa;
-      // altrimenti resta il calcolo a ore di sempre.
-      if (!partnershipAircraft || !hasRealFuel || !(fuelPriceApplied && fuelPriceApplied > 0)) {
-        return { rentalCost: parsed.rentalCost, totalCost: parsed.totalCost };
-      }
-      const rentalCost = companyFlightCost({
-        durationMinutes: parsed.durationMinutes,
-        hourlyFuelCost: partnershipAircraft.hourlyFuelCost,
-        hourlyMaintCost: partnershipAircraft.hourlyMaintCost,
-        hourlyEngineFund: partnershipAircraft.hourlyEngineFund,
+      return computeCompanyCosts({
+        isWorkshop,
+        aircraft: partnershipAircraft,
+        hasRealFuel,
+        fuelPriceApplied,
         fuel: fuelInput,
-        fuelPrice: fuelPriceApplied,
-        excludeFuel: partnershipAircraft.disableSharedFund,
+        durationMinutes: parsed.durationMinutes,
+        instructorCost: parsed.instructorCost,
+        formRentalCost: parsed.rentalCost,
+        formTotalCost: parsed.totalCost,
       });
-      return { rentalCost, totalCost: rentalCost + parsed.instructorCost };
     }
 
     async function upsertBooking(
@@ -468,6 +445,8 @@ export default async function FlightPageContent(
             overflightPlaces: flightPlaces.overflightPlaces,
             engineOn: parsed.engineOn,
             engineOff: parsed.engineOff,
+            takeoffAt: parsed.takeoffAt,
+            landingAt: parsed.landingAt,
             inputMode: parsed.inputMode,
             durationMinutes: parsed.durationMinutes,
             hobbsStartMinutes: parsed.hobbsStartMinutes,
@@ -589,6 +568,8 @@ export default async function FlightPageContent(
             overflightPlaces: flightPlaces.overflightPlaces,
             engineOn: parsed.engineOn,
             engineOff: parsed.engineOff,
+            takeoffAt: parsed.takeoffAt,
+            landingAt: parsed.landingAt,
             inputMode: parsed.inputMode,
             durationMinutes: parsed.durationMinutes,
             hobbsStartMinutes: parsed.hobbsStartMinutes,
@@ -718,6 +699,8 @@ export default async function FlightPageContent(
         overflightPlaces: movementToEdit.flight.overflightPlaces,
         engineOn: movementToEdit.flight.engineOn,
         engineOff: movementToEdit.flight.engineOff,
+        takeoffAt: movementToEdit.flight.takeoffAt,
+        landingAt: movementToEdit.flight.landingAt,
         passengerName: movementToEdit.flight.passengerName,
         instructorName: movementToEdit.flight.instructorName,
         instructorMinutes: movementToEdit.flight.instructorMinutes,
@@ -737,6 +720,38 @@ export default async function FlightPageContent(
     });
   }
 
+  // Volo ancora in bozza con dati ACARS non confermati (carburante, orametro): la bozza non li conserva,
+  // la sessione sì. Si precompilano solo i campi ancora vuoti; salvando dal logbook entrano nel volo.
+  let acarsPrefilled = false;
+  const acars = props.mode === "edit" && movementToEdit?.isDraft ? movementToEdit.flight?.acarsSession : null;
+  if (acars && initialValues) {
+    const fill = (key: keyof FlightFormValues, value: number | null | undefined) => {
+      if (value !== null && value !== undefined && !initialValues![key]) {
+        (initialValues as Record<string, unknown>)[key] = String(value);
+        acarsPrefilled = true;
+      }
+    };
+    fill("fuelStartLiters", acars.fuelStartLiters);
+    fill("fuelEndLiters", acars.fuelEndLiters);
+    fill("fuelEnRouteLiters", acars.enRouteLiters);
+    fill("fuelHangarLiters", acars.fuelHangarEndLiters);
+    if (acars.hobbsStartMinutes !== null || acars.hobbsEndMinutes !== null) {
+      const hobbsFill: Partial<FlightFormValues> = { inputMode: "HOBBS" };
+      if (acars.hobbsStartMinutes !== null) {
+        const hs = splitMinutes(acars.hobbsStartMinutes);
+        hobbsFill.hobbsStartHours = String(hs.hours);
+        hobbsFill.hobbsStartMinutes = String(hs.minutes);
+      }
+      if (acars.hobbsEndMinutes !== null) {
+        const he = splitMinutes(acars.hobbsEndMinutes);
+        hobbsFill.hobbsEndHours = String(he.hours);
+        hobbsFill.hobbsEndMinutes = String(he.minutes);
+      }
+      initialValues = { ...initialValues, ...hobbsFill };
+      acarsPrefilled = true;
+    }
+  }
+
   const activeBooking = booking ?? linkedBooking;
 
   const existingFuelTransaction =
@@ -748,7 +763,7 @@ export default async function FlightPageContent(
       : null;
 
   return (
-    <AppShell title={title} subtitle={subtitle}>
+    <AppShell title={title} subtitle={acarsPrefilled ? `${subtitle} Dati precompilati da ACARS.` : subtitle}>
       <FlightForm
         mode={props.mode}
         action={saveFlight}

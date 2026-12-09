@@ -6,6 +6,8 @@ import { AppShell } from "@/components/app-shell";
 import { BaseSetupPrompt } from "@/components/base-setup-prompt";
 import { DashboardWidgets } from "@/components/dashboard-widgets";
 import { DashboardQuickActions } from "@/components/dashboard-quick-actions";
+import { AcarsAutoOpen } from "@/components/acars-auto-open";
+import { findAcarsAutoOpenCandidate } from "@/lib/acars-entry";
 import { LogbookInfiniteList } from "@/components/logbook-infinite-list";
 import { CalendarIcon } from "@/components/icons";
 import { requireUser } from "@/lib/require-user";
@@ -26,7 +28,8 @@ export default async function DashboardPage({
     redirect("/onboarding");
   }
 
-  const { filter, error, success } = await searchParams;
+  const { filter, error, success, noacars } = await searchParams;
+  const acarsCandidateId = noacars === "1" ? null : await findAcarsAutoOpenCandidate(user);
   const filterVal = typeof filter === "string" && filter ? filter : undefined;
   const errorMsg = typeof error === "string" ? error : undefined;
   const successMsg = typeof success === "string" ? success : undefined;
@@ -185,6 +188,7 @@ export default async function DashboardPage({
       className="dashboard-container"
     >
       <BaseSetupPrompt userId={user.id} />
+      {acarsCandidateId ? <AcarsAutoOpen movementId={acarsCandidateId} /> : null}
       {errorMsg && (
         <div style={{ 
           backgroundColor: "rgba(220, 38, 38, 0.1)", 

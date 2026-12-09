@@ -39,6 +39,8 @@ model User {
   partnershipReceivedTransactns PartnershipTransaction[] @relation("TransactionRecipient")
   customLocations       CustomLocation[]
   fuelLogs              PartnershipFuelLog[]
+  // ACARS visibile solo agli utenti abilitati (versione beta): da attivare a mano sul database.
+  acarsEnabled          Boolean    @default(false)
   mapShareLinks         MapShareLink[]
   createdAt             DateTime   @default(now())
   updatedAt    DateTime   @updatedAt
@@ -111,6 +113,8 @@ model Flight {
   overflightPlaces      String?         // Comma-separated subset of intermediatePlaces that are overflight only (not landings)
   engineOn              DateTime?
   engineOff             DateTime?
+  takeoffAt             DateTime?
+  landingAt             DateTime?
 
   rentalRateApplied     Decimal
   instructorRateApplied Decimal
@@ -128,9 +132,36 @@ model Flight {
 
   gpxFiles              FlightGpxFile[]
   fuelTransaction       PartnershipTransaction?
+  acarsSession          AcarsSession?
 
   createdAt             DateTime        @default(now())
   updatedAt             DateTime        @updatedAt
+}
+
+model AcarsSession {
+  id            String    @id @default(cuid())
+  flightId      String    @unique
+  flight        Flight    @relation(fields: [flightId], references: [id], onDelete: Cascade)
+  nextReportAt  DateTime?
+  lastContactAt DateTime?
+  // Uscita dall'ACARS: per quel volo non si riapre da solo (salvo volo già in corso).
+  dismissedAt   DateTime?
+  // Stati del volo (pezzo 2): tutto resta qui finché il volo non viene confermato.
+  startedAt             DateTime?
+  engineOn              DateTime?
+  takeoffAt             DateTime?
+  landingAt             DateTime?
+  engineOff             DateTime?
+  hobbsStartMinutes     Int?
+  hobbsEndMinutes       Int?
+  fuelStartLiters       Float?
+  fuelEndLiters         Float?
+  fuelHangarStartLiters Float?
+  fuelHangarEndLiters   Float?
+  enRouteLiters         Float?
+  enRoutePricePaid      Float?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
 }
 
 model FlightGpxFile {

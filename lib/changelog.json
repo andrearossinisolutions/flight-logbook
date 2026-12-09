@@ -1,10 +1,21 @@
 [
   {
+    "version": "2.0.0-rc.1",
+    "date": "2026-12-09",
+    "commits": [
+      {
+        "hash": "1a4fb68",
+        "date": "2026-12-09",
+        "subject": "Added an ACARS flight assistant with report timer, flight states, hobbs, fuel and automatic start on mobile"
+      }
+    ]
+  },
+  {
     "version": "1.41.1",
     "date": "2026-12-08",
     "commits": [
       {
-        "hash": "cd0bca7",
+        "hash": "0bbbbcd",
         "date": "2026-12-08",
         "subject": "Fixed date fields, member labels and top spacing on mobile"
       }
