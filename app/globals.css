@@ -1091,7 +1091,18 @@ textarea {
     font-size: 0.85rem;
   }
 
-  .dashboard-container .dashboard-registry-table .table tr td:nth-child(5) .row-action-fly .row-action-icon {
+  .dashboard-container .dashboard-registry-table .table tr td:nth-child(5) .row-action-fly .row-action.row-action-fly {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: #fff;
+}
+
+.row-action.row-action-fly:hover {
+  background: var(--primary-strong);
+  border-color: var(--primary-strong);
+}
+
+.row-action-icon {
     font-size: 1.4rem;
     height: 24px;
   }
@@ -1123,7 +1134,8 @@ textarea {
 
 @media (min-width: 341px) and (max-width: 768px) {
   .dashboard-container .dashboard-registry-table .table tr td:nth-child(5) .row-actions-secondary > * {
-    flex: 0 1 auto;
+    flex: 1 1 0;
+    max-width: calc(25% - 6px);
   }
 
   .dashboard-container .dashboard-registry-table .table tr td:nth-child(5) .row-actions-secondary .row-action {
