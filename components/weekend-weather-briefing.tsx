@@ -1,6 +1,6 @@
 "use client";
 
-import { CARB_ICING_DISCLAIMER, carbIcingMarker, type CarbIcingPeriod } from "@/lib/carb-icing";
+import { carbIcingMarker, type CarbIcingPeriod } from "@/lib/carb-icing";
 import { useEffect, useState } from "react";
 import { getWeekendWeatherAction } from "@/app/briefing/actions";
 
@@ -62,18 +62,18 @@ function CarbIcingTimeline({ periods }: { periods: CarbIcingPeriod[] | null }) {
         <div style={{ display: "flex", flexDirection: "column", gap: 1, fontSize: "0.78rem", lineHeight: 1.4 }}>
           {periods.map(({ level, start, end, cruise, descent }) => {
             const range = start === end ? start : `${start}–${end}`;
-            const risk = level === "nd" ? "N/D" : `Crociera: ${cruise} · Discesa: ${descent}`;
             return (
-              <div key={`${level}-${start}-${end}`} style={{ display: "grid", gridTemplateColumns: "18px minmax(0, 1fr) max-content", alignItems: "center", columnGap: 6, width: "100%", fontVariantNumeric: "tabular-nums" }}>
+              <div key={`${level}-${start}-${end}`} style={{ display: "grid", gridTemplateColumns: "18px minmax(0, 1fr) minmax(0, 1fr)", alignItems: "start", columnGap: 6, width: "100%", fontVariantNumeric: "tabular-nums" }}>
                 <span>{carbIcingMarker(level)}</span>
                 <span>{range}</span>
-                <span style={{ textAlign: "right", whiteSpace: "nowrap" }}>{risk}</span>
+                <span style={{ textAlign: "right", overflowWrap: "anywhere" }}>
+                  {level === "nd" ? "N/D" : (<>Crociera: {cruise}<br />Discesa: {descent}</>)}
+                </span>
               </div>
             );
           })}
         </div>
       )}
-      <div style={{ fontSize: "0.7rem" }}>{CARB_ICING_DISCLAIMER}</div>
     </div>
   );
 }

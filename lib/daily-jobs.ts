@@ -13,7 +13,7 @@ import {
 import { buildMonthlyReportEmail } from "@/lib/monthly-report-email";
 import { getMonthlyMaintenanceShares } from "@/lib/maintenance";
 import { calculateHistoricalReports } from "@/lib/reports";
-import { carbIcingRisk, carbIcingMarker, CARB_ICING_DISCLAIMER, type CarbIcingPeriod } from "@/lib/carb-icing";
+import { carbIcingRisk, carbIcingMarker, type CarbIcingPeriod } from "@/lib/carb-icing";
 import {
   fetchMetar,
   fetchTaf,
@@ -981,7 +981,7 @@ export function buildPreFlightWeatherEmail(args: {
       const carbIcingText = carbIcingRisk(sw.metar.temp, sw.metar.dewp);
       textParts.push(
         carbIcingText
-          ? `  Ghiaccio carburatore: ${carbIcingText.label} (Crociera: ${carbIcingText.cruise} · Discesa: ${carbIcingText.descent}) - ${CARB_ICING_DISCLAIMER}`
+          ? `  Ghiaccio carburatore: ${carbIcingText.label} (Crociera: ${carbIcingText.cruise}, Discesa: ${carbIcingText.descent})`
           : `  Ghiaccio carburatore: N/D`
       );
       textParts.push(`  Vento: ${sw.metar.wdir}° @ ${sw.metar.wspd} kt`);
@@ -1038,7 +1038,7 @@ export function buildPreFlightWeatherEmail(args: {
         const spread = getSpread(sw.metar.temp, sw.metar.dewp);
         const carbIcing = carbIcingRisk(sw.metar.temp, sw.metar.dewp);
         const carbIcingHtml = carbIcing
-          ? `<span style="display: inline-block; padding: 2px 8px; font-size: 11px; font-weight: 700; border-radius: 6px; background-color: ${carbIcing.bg}; border: ${carbIcing.border}; color: ${carbIcing.color};">${carbIcing.label}</span> Crociera: ${carbIcing.cruise} · Discesa: ${carbIcing.descent}<div style="font-size: 11px; color: #64748b; margin-top: 2px;">${CARB_ICING_DISCLAIMER}</div>`
+          ? `<span style="display: inline-block; padding: 2px 8px; font-size: 11px; font-weight: 700; border-radius: 6px; background-color: ${carbIcing.bg}; border: ${carbIcing.border}; color: ${carbIcing.color};">${carbIcing.label}</span><br />Crociera: ${carbIcing.cruise}<br />Discesa: ${carbIcing.descent}`
           : "N/D";
         metarHtml = `
           <div style="margin-top: 8px; padding: 12px; background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px;">
@@ -1671,7 +1671,11 @@ function carbIcingRangeLabel(p: CarbIcingPeriod): string {
 }
 
 function carbIcingRightLabel(p: CarbIcingPeriod): string {
-  return p.level === "nd" ? "N/D" : `Crociera: ${p.cruise} · Discesa: ${p.descent}`;
+  return p.level === "nd" ? "N/D" : `Crociera: ${p.cruise}, Discesa: ${p.descent}`;
+}
+
+function carbIcingRightHtml(p: CarbIcingPeriod): string {
+  return p.level === "nd" ? "N/D" : `Crociera: ${p.cruise}<br />Discesa: ${p.descent}`;
 }
 
 function carbIcingText(timeline: CarbIcingPeriod[] | null | undefined): string {
@@ -1683,11 +1687,11 @@ function carbIcingHtml(timeline: CarbIcingPeriod[] | null | undefined): string {
   const rows = timeline?.length
     ? timeline
         .map(
-          (p) => `<tr><td style="padding: 1px 6px 1px 0;">${carbIcingMarker(p.level)}</td><td style="padding: 1px 12px 1px 0;">${carbIcingRangeLabel(p)}</td><td style="padding: 1px 0; text-align: right;">${carbIcingRightLabel(p)}</td></tr>`
+          (p) => `<tr><td style="padding: 1px 6px 1px 0;">${carbIcingMarker(p.level)}</td><td style="padding: 1px 12px 1px 0;">${carbIcingRangeLabel(p)}</td><td style="padding: 1px 0; text-align: right;">${carbIcingRightHtml(p)}</td></tr>`
         )
         .join("")
     : `<tr><td colspan="3">N/D</td></tr>`;
-  return `<strong>Ghiaccio carburatore:</strong><table style="font-size: 12px; border-collapse: collapse; margin-top: 2px;">${rows}</table><span style="font-size: 11px; color: #64748b;">${CARB_ICING_DISCLAIMER}</span><br />`;
+  return `<strong>Ghiaccio carburatore:</strong><table style="font-size: 12px; border-collapse: collapse; margin-top: 2px;">${rows}</table><br />`;
 }
 
 function buildWeekendWeatherDigestEmail(args: {
@@ -1723,8 +1727,6 @@ function buildWeekendWeatherDigestEmail(args: {
       (baseWeather.sunday.vfrVisibilityInfo ? `\n  ${baseWeather.sunday.vfrVisibilityInfo}` : "") +
       carbIcingText(baseWeather.sunday.carbIcingTimeline) + "\n";
   }
-
-  text += `\n${CARB_ICING_DISCLAIMER}\n`;
 
   const formatDayHtml = (dayKey: string, dayLabel: string, data: any) => {
     if (!data) return "";

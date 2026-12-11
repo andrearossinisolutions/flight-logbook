@@ -15,9 +15,6 @@ export const CARB_ICING_ZONES: Record<1 | 2 | 3 | 4, Point[]> = {
   4: [[-1, 0], [16, 17], [16, 10], [15, 6.5], [13.5, 3.7], [11, 1.5], [7, 0], [2, -1]],
 };
 
-export const CARB_ICING_DISCLAIMER =
-  "Solo carburatore, indicativo; non copre il ghiaccio sulla cellula; condizioni al suolo.";
-
 export interface CarbIcingRisk {
   level: CarbIcingLevel;
   label: string;
@@ -30,9 +27,9 @@ export interface CarbIcingRisk {
 
 const RISKS: Record<CarbIcingLevel, Omit<CarbIcingRisk, "level">> = {
   low: { label: "Rischio basso nel grafico", cruise: "Basso", descent: "Basso", color: "#166534", bg: "#dcfce7", border: "1px solid #bbf7d0" },
-  light: { label: "Leggero", cruise: "Leggero", descent: "Leggero", color: "#9a3412", bg: "#ffedd5", border: "1px solid #fed7aa" },
+  light: { label: "Leggero", cruise: "Leggero", descent: "Leggero", color: "#854d0e", bg: "#fef9c3", border: "1px solid #fde68a" },
   "light-serious": { label: "Leggero (crociera) / Serio (discesa)", cruise: "Leggero", descent: "Serio", color: "#9a3412", bg: "#ffedd5", border: "1px solid #fdba74" },
-  moderate: { label: "Moderato", cruise: "Moderato", descent: "Serio", color: "#854d0e", bg: "#fef9c3", border: "1px solid #fde68a" },
+  moderate: { label: "Moderato", cruise: "Moderato", descent: "Serio", color: "#9a3412", bg: "#ffedd5", border: "1px solid #fdba74" },
   serious: { label: "Serio", cruise: "Serio", descent: "Serio", color: "#991b1b", bg: "#fee2e2", border: "1px solid #fecaca" },
 };
 
@@ -58,12 +55,6 @@ export function carbIcingRisk(tempC: number | null | undefined, dewpointC: numbe
   else if (inPolygon(p, CARB_ICING_ZONES[2])) level = "light-serious";
   else if (inPolygon(p, CARB_ICING_ZONES[1])) level = "light";
   return { level, ...RISKS[level] };
-}
-
-const ORDER: Record<CarbIcingLevel, number> = { low: 0, light: 1, "light-serious": 2, moderate: 3, serious: 4 };
-/** Gravità numerica per confrontare i rischi. */
-export function carbIcingSeverity(r: CarbIcingRisk): number {
-  return ORDER[r.level];
 }
 
 export type CarbIcingPeriod = { level: CarbIcingLevel | "nd"; start: string; end: string; cruise: string; descent: string };
