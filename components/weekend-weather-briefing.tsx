@@ -1,5 +1,6 @@
 "use client";
 
+import { CARB_ICING_DISCLAIMER } from "@/lib/carb-icing";
 import { useEffect, useState } from "react";
 import { getWeekendWeatherAction } from "@/app/briefing/actions";
 
@@ -214,6 +215,22 @@ export default function WeekendWeatherBriefing({
                         ⚠️ {vfrReasons}
                       </div>
                     )}
+                    <div style={{ fontSize: "0.85rem", marginTop: 8 }}>
+                      <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
+                        <span>Ghiaccio carburatore:</span>
+                        {dayData.carbIcing ? (
+                          <span style={{ color: dayData.carbIcing.color, fontWeight: 800 }}>{dayData.carbIcing.label}</span>
+                        ) : (
+                          <span style={{ fontWeight: 800 }}>N/D</span>
+                        )}
+                      </div>
+                      {dayData.carbIcing && (
+                        <div style={{ fontSize: "0.75rem", color: "var(--text-muted)", marginTop: 2 }}>
+                          Peggiore alle {dayData.carbIcing.time} · Crociera: {dayData.carbIcing.cruise} · Discesa: {dayData.carbIcing.descent}
+                        </div>
+                      )}
+                      <div style={{ fontSize: "0.7rem", color: "var(--text-muted)", marginTop: 2 }}>{CARB_ICING_DISCLAIMER}</div>
+                    </div>
                   </div>
                 </div>
               );

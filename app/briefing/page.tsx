@@ -2,6 +2,7 @@ import { getSessionFromCookie } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { AppShell } from "@/components/app-shell";
 import WeekendWeatherBriefing from "@/components/weekend-weather-briefing";
+import { carbIcingRisk, CARB_ICING_DISCLAIMER } from "@/lib/carb-icing";
 import { 
   fetchMetar, 
   fetchTaf, 
@@ -468,6 +469,7 @@ async function BriefingStationDetails({
         const fltCatStyle = metar ? getFltCatStyle(metar.fltCat) : null;
         const humidity = metar ? getRelativeHumidity(metar.temp, metar.dewp) : 0;
         const tempSpread = metar ? getSpread(metar.temp, metar.dewp) : 0;
+        const carbIcing = metar ? carbIcingRisk(metar.temp, metar.dewp) : null;
 
         return (
           <div 
@@ -606,6 +608,18 @@ async function BriefingStationDetails({
                       </div>
                       <div className="muted" style={{ fontSize: "0.85rem", marginTop: 2 }}>
                         Umidità Relativa: <strong>{humidity}%</strong>
+                      </div>
+                      <div style={{ fontSize: "0.85rem", marginTop: 6 }}>
+                        <span className="muted">Ghiaccio carburatore{isUsingNearest ? ` (${station.nearestReportingIcao})` : ""}: </span>
+                        {carbIcing ? (
+                          <>
+                            <span style={{ display: "inline-block", padding: "2px 8px", borderRadius: 6, fontWeight: 700, fontSize: "0.8rem", background: carbIcing.bg, color: carbIcing.color, border: carbIcing.border }}>{carbIcing.label}</span>
+                            <div className="muted" style={{ marginTop: 2 }}>Crociera: {carbIcing.cruise} · Discesa: {carbIcing.descent}</div>
+                          </>
+                        ) : (
+                          <strong>N/D</strong>
+                        )}
+                        <div className="muted" style={{ fontSize: "0.7rem", marginTop: 2 }}>{CARB_ICING_DISCLAIMER}</div>
                       </div>
                     </div>
                   </div>

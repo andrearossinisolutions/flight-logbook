@@ -1,12 +1,53 @@
 [
   {
+    "version": "2.0.0-rc.2",
+    "date": "2026-12-11",
+    "commits": [
+      {
+        "hash": "afa5455",
+        "date": "2026-12-11",
+        "subject": "Added carburetor icing risk to the weather briefing and emails"
+      }
+    ]
+  },
+  {
     "version": "2.0.0-rc.1",
     "date": "2026-12-09",
     "commits": [
       {
-        "hash": "1a4fb68",
+        "hash": "3b43784",
         "date": "2026-12-09",
         "subject": "Added an ACARS flight assistant with report timer, flight states, hobbs, fuel and automatic start on mobile"
+      },
+      {
+        "hash": "ab121e2",
+        "date": "2026-12-09",
+        "subject": "Added a dev deploy workflow for the development branch"
+      },
+      {
+        "hash": "c284c0e",
+        "date": "2026-12-09",
+        "subject": "Refined ACARS UI after dev testing and removed the acarsEnabled filter"
+      },
+      {
+        "hash": "492253a",
+        "date": "2026-12-09",
+        "subject": "Added labels to the logbook action buttons and a no-report button to ACARS"
+      },
+      {
+        "hash": "01761c4",
+        "date": "2026-12-09",
+        "subject": "Rearranged the logbook action buttons into a main row and a right-aligned secondary row"
+      },
+      {
+        "hash": "ee7a83b",
+        "date": "2026-12-09",
+        "subject": "Made the fly button green and let the secondary action buttons fill the row"
+      },
+      {
+        "hash": "b6d95f4",
+        "date": "2026-12-09",
+        "subject": "Fixed the green fly button and reorganized the event and quick action buttons"
       }
     ]
   },

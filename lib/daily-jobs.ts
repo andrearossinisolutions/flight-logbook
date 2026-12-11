@@ -13,6 +13,7 @@ import {
 import { buildMonthlyReportEmail } from "@/lib/monthly-report-email";
 import { getMonthlyMaintenanceShares } from "@/lib/maintenance";
 import { calculateHistoricalReports } from "@/lib/reports";
+import { carbIcingRisk, carbIcingSeverity, CARB_ICING_DISCLAIMER, type CarbIcingRisk } from "@/lib/carb-icing";
 import {
   fetchMetar,
   fetchTaf,
@@ -977,6 +978,12 @@ export function buildPreFlightWeatherEmail(args: {
       textParts.push(`  METAR Categoria: ${sw.metar.fltCat}`);
       textParts.push(`  Raw METAR: ${sw.metar.rawOb}`);
       textParts.push(`  Temp: ${sw.metar.temp}°C / Dewpoint: ${sw.metar.dewp}°C`);
+      const carbIcingText = carbIcingRisk(sw.metar.temp, sw.metar.dewp);
+      textParts.push(
+        carbIcingText
+          ? `  Ghiaccio carburatore: ${carbIcingText.label} (Crociera: ${carbIcingText.cruise} · Discesa: ${carbIcingText.descent}) - ${CARB_ICING_DISCLAIMER}`
+          : `  Ghiaccio carburatore: N/D`
+      );
       textParts.push(`  Vento: ${sw.metar.wdir}° @ ${sw.metar.wspd} kt`);
     } else {
       textParts.push(`  Nessun dato METAR attuale.`);
@@ -1029,6 +1036,10 @@ export function buildPreFlightWeatherEmail(args: {
       if (sw.metar) {
         const humidity = getRelativeHumidity(sw.metar.temp, sw.metar.dewp);
         const spread = getSpread(sw.metar.temp, sw.metar.dewp);
+        const carbIcing = carbIcingRisk(sw.metar.temp, sw.metar.dewp);
+        const carbIcingHtml = carbIcing
+          ? `<span style="display: inline-block; padding: 2px 8px; font-size: 11px; font-weight: 700; border-radius: 6px; background-color: ${carbIcing.bg}; border: ${carbIcing.border}; color: ${carbIcing.color};">${carbIcing.label}</span> Crociera: ${carbIcing.cruise} · Discesa: ${carbIcing.descent}<div style="font-size: 11px; color: #64748b; margin-top: 2px;">${CARB_ICING_DISCLAIMER}</div>`
+          : "N/D";
         metarHtml = `
           <div style="margin-top: 8px; padding: 12px; background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px;">
             <div style="font-size: 13px; font-weight: 700; color: #475569; margin-bottom: 4px;">Condizioni Attuali (METAR) ${catBadge}</div>
@@ -1039,6 +1050,7 @@ export function buildPreFlightWeatherEmail(args: {
               <div><strong>Temperatura:</strong> ${sw.metar.temp}°C</div>
               <div><strong>Dewpoint:</strong> ${sw.metar.dewp}°C (Spread: ${spread}°C)</div>
               <div><strong>Umidità Relativa:</strong> ${humidity}%</div>
+              <div style="grid-column: 1 / -1;"><strong>Ghiaccio carburatore:</strong> ${carbIcingHtml}</div>
               <div><strong>Vento:</strong> ${sw.metar.wdir}° a ${sw.metar.wspd} kt</div>
             </div>
           </div>
@@ -1534,7 +1546,7 @@ export async function fetchWeekendWeather(
   dates: { friday: Date; saturday: Date; sunday: Date }
 ) {
   try {
-    const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&daily=temperature_2m_max,temperature_2m_min,precipitation_sum,precipitation_probability_max,wind_speed_10m_max,wind_gusts_10m_max,weather_code&hourly=visibility&timezone=Europe%2FRome`;
+    const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&daily=temperature_2m_max,temperature_2m_min,precipitation_sum,precipitation_probability_max,wind_speed_10m_max,wind_gusts_10m_max,weather_code&hourly=visibility,temperature_2m,dew_point_2m&timezone=Europe%2FRome`;
     const res = await fetch(url, { cache: "no-store" });
     if (!res.ok) return null;
     const data = await res.json();
@@ -1591,6 +1603,23 @@ export async function fetchWeekendWeather(
           averageVisibilityM: Math.round(sum / count),
         }));
 
+        // Peggior rischio ghiaccio carburatore nelle ore 07-19 (richiede temp e dewpoint orari).
+        let carbIcing: (CarbIcingRisk & { time: string }) | null = null;
+        let carbIcingSev = -1;
+        (data.hourly?.time ?? []).forEach((time: string, hourIdx: number) => {
+          const h = Number(time.slice(11, 13));
+          if (!time.startsWith(dateStr) || h < 7 || h > 19) return;
+          const t = data.hourly.temperature_2m?.[hourIdx];
+          const d = data.hourly.dew_point_2m?.[hourIdx];
+          const risk = carbIcingRisk(t, d);
+          if (!risk) return;
+          const sev = carbIcingSeverity(risk);
+          if (sev > carbIcingSev) {
+            carbIcingSev = sev;
+            carbIcing = { ...risk, time: time.slice(11, 16) };
+          }
+        });
+
         const wInfo = weatherCodeToText(code);
         const lowVisibility = visibilityMinM != null && visibilityMinM < 2500;
         const visibilityIndicatesFog = lowVisibility && !isPrecipitationWeatherCode(code);
@@ -1623,6 +1652,7 @@ export async function fetchWeekendWeather(
           vfrScore: vfr.score,
           vfrReasons: vfr.reasons,
           vfrVisibilityInfo: vfr.visibilityInfo,
+          carbIcing,
         };
       }
     }
@@ -1653,15 +1683,18 @@ function buildWeekendWeatherDigestEmail(args: {
   let text = `Bollettino Meteo del Weekend (100km da ${baseIcao.toUpperCase()})\n\n`;
   if (baseWeather.friday) {
     text += `Venerdì: ${baseWeather.friday.weatherEmoji} ${baseWeather.friday.weatherText}, VFR: ${baseWeather.friday.vfrLabel}` +
-      (baseWeather.friday.vfrVisibilityInfo ? `\n  ${baseWeather.friday.vfrVisibilityInfo}` : "") + "\n";
+      (baseWeather.friday.vfrVisibilityInfo ? `\n  ${baseWeather.friday.vfrVisibilityInfo}` : "") +
+      `\n  Ghiaccio carburatore: ${baseWeather.friday.carbIcing ? `${baseWeather.friday.carbIcing.label} (alle ${baseWeather.friday.carbIcing.time})` : "N/D"}` + "\n";
   }
   if (baseWeather.saturday) {
     text += `Sabato: ${baseWeather.saturday.weatherEmoji} ${baseWeather.saturday.weatherText}, VFR: ${baseWeather.saturday.vfrLabel}` +
-      (baseWeather.saturday.vfrVisibilityInfo ? `\n  ${baseWeather.saturday.vfrVisibilityInfo}` : "") + "\n";
+      (baseWeather.saturday.vfrVisibilityInfo ? `\n  ${baseWeather.saturday.vfrVisibilityInfo}` : "") +
+      `\n  Ghiaccio carburatore: ${baseWeather.saturday.carbIcing ? `${baseWeather.saturday.carbIcing.label} (alle ${baseWeather.saturday.carbIcing.time})` : "N/D"}` + "\n";
   }
   if (baseWeather.sunday) {
     text += `Domenica: ${baseWeather.sunday.weatherEmoji} ${baseWeather.sunday.weatherText}, VFR: ${baseWeather.sunday.vfrLabel}` +
-      (baseWeather.sunday.vfrVisibilityInfo ? `\n  ${baseWeather.sunday.vfrVisibilityInfo}` : "") + "\n";
+      (baseWeather.sunday.vfrVisibilityInfo ? `\n  ${baseWeather.sunday.vfrVisibilityInfo}` : "") +
+      `\n  Ghiaccio carburatore: ${baseWeather.sunday.carbIcing ? `${baseWeather.sunday.carbIcing.label} (alle ${baseWeather.sunday.carbIcing.time})` : "N/D"}` + "\n";
   }
 
   const formatDayHtml = (dayKey: string, dayLabel: string, data: any) => {
@@ -1687,6 +1720,12 @@ function buildWeekendWeatherDigestEmail(args: {
               ? `<br /><span style="font-size: 12px; color: #b45309; font-weight: bold;">⚠️ Nota: ${data.vfrReasons}</span>`
               : ""
           }
+          <br /><strong>Ghiaccio carburatore:</strong> ${
+            data.carbIcing
+              ? `<span style="color: ${data.carbIcing.color}; font-weight: bold;">${data.carbIcing.label}</span> (peggiore alle ${data.carbIcing.time}; Crociera: ${data.carbIcing.cruise} · Discesa: ${data.carbIcing.descent})`
+              : "N/D"
+          }
+          <br /><span style="font-size: 11px; color: #64748b;">${CARB_ICING_DISCLAIMER}</span>
         </div>
       </div>
     `;
