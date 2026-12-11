@@ -65,3 +65,10 @@ const ORDER: Record<CarbIcingLevel, number> = { low: 0, light: 1, "light-serious
 export function carbIcingSeverity(r: CarbIcingRisk): number {
   return ORDER[r.level];
 }
+
+export type CarbIcingPeriod = { level: CarbIcingLevel | "nd"; start: string; end: string; cruise: string; descent: string };
+
+const MARKERS: Record<CarbIcingLevel | "nd", string> = { low: "🟢", light: "🟡", "light-serious": "🟠", moderate: "🟠", serious: "🔴", nd: "⚪" };
+export function carbIcingMarker(level: CarbIcingLevel | "nd"): string {
+  return MARKERS[level];
+}

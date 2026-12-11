@@ -1,6 +1,6 @@
 "use client";
 
-import { CARB_ICING_DISCLAIMER } from "@/lib/carb-icing";
+import { CARB_ICING_DISCLAIMER, carbIcingMarker, type CarbIcingPeriod } from "@/lib/carb-icing";
 import { useEffect, useState } from "react";
 import { getWeekendWeatherAction } from "@/app/briefing/actions";
 
@@ -48,6 +48,32 @@ function VisibilityTimeline({ periods, compact = false }: { periods: VisibilityP
           </div>
         );
       })}
+    </div>
+  );
+}
+
+function CarbIcingTimeline({ periods }: { periods: CarbIcingPeriod[] | null }) {
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 3, marginTop: 4 }}>
+      <strong>Ghiaccio carburatore:</strong>
+      {!periods?.length ? (
+        <div>N/D</div>
+      ) : (
+        <div style={{ display: "flex", flexDirection: "column", gap: 1, fontSize: "0.78rem", lineHeight: 1.4 }}>
+          {periods.map(({ level, start, end, cruise, descent }) => {
+            const range = start === end ? start : `${start}–${end}`;
+            const risk = level === "nd" ? "N/D" : `Crociera: ${cruise} · Discesa: ${descent}`;
+            return (
+              <div key={`${level}-${start}-${end}`} style={{ display: "grid", gridTemplateColumns: "18px minmax(0, 1fr) max-content", alignItems: "center", columnGap: 6, width: "100%", fontVariantNumeric: "tabular-nums" }}>
+                <span>{carbIcingMarker(level)}</span>
+                <span>{range}</span>
+                <span style={{ textAlign: "right", whiteSpace: "nowrap" }}>{risk}</span>
+              </div>
+            );
+          })}
+        </div>
+      )}
+      <div style={{ fontSize: "0.7rem" }}>{CARB_ICING_DISCLAIMER}</div>
     </div>
   );
 }
@@ -200,6 +226,7 @@ export default function WeekendWeatherBriefing({
                       <div><strong>Vento:</strong> {dayData.windSpeed} km/h (Raffiche: {dayData.windGusts} km/h)</div>
                       <div><strong>Precipitazioni:</strong> {dayData.precipSum} mm ({dayData.precipProb}%)</div>
                       <VisibilitySummary dayData={dayData} />
+                      <CarbIcingTimeline periods={dayData.carbIcingTimeline as CarbIcingPeriod[] | null} />
                     </div>
                   </div>
 
@@ -215,22 +242,6 @@ export default function WeekendWeatherBriefing({
                         ⚠️ {vfrReasons}
                       </div>
                     )}
-                    <div style={{ fontSize: "0.85rem", marginTop: 8 }}>
-                      <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
-                        <span>Ghiaccio carburatore:</span>
-                        {dayData.carbIcing ? (
-                          <span style={{ color: dayData.carbIcing.color, fontWeight: 800 }}>{dayData.carbIcing.label}</span>
-                        ) : (
-                          <span style={{ fontWeight: 800 }}>N/D</span>
-                        )}
-                      </div>
-                      {dayData.carbIcing && (
-                        <div style={{ fontSize: "0.75rem", color: "var(--text-muted)", marginTop: 2 }}>
-                          Peggiore alle {dayData.carbIcing.time} · Crociera: {dayData.carbIcing.cruise} · Discesa: {dayData.carbIcing.descent}
-                        </div>
-                      )}
-                      <div style={{ fontSize: "0.7rem", color: "var(--text-muted)", marginTop: 2 }}>{CARB_ICING_DISCLAIMER}</div>
-                    </div>
                   </div>
                 </div>
               );
