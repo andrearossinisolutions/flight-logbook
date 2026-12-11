@@ -1,6 +1,6 @@
 "use client";
 
-import { carbIcingMarker, type CarbIcingPeriod } from "@/lib/carb-icing";
+import { bestWindowsText, groupConditions, SEVERITY_COLORS, SEVERITY_EMOJI, SEVERITY_LABELS, sevKey, type BestWindows, type HourCondition } from "@/lib/weather-windows";
 import { useEffect, useState } from "react";
 import { getWeekendWeatherAction } from "@/app/briefing/actions";
 
@@ -52,55 +52,51 @@ function VisibilityTimeline({ periods, compact = false }: { periods: VisibilityP
   );
 }
 
-function CarbIcingTimeline({ periods }: { periods: CarbIcingPeriod[] | null }) {
+function DayConditionsBar({ hours, best }: { hours: HourCondition[] | null | undefined; best: BestWindows | null | undefined }) {
+  if (!hours?.length) {
+    return <div style={{ marginTop: 4 }}><strong>Condizioni 07–19:</strong> dati non disponibili</div>;
+  }
+  const groups = groupConditions(hours).filter((g) => g.severity !== 0);
+  const ticks = [7, 10, 13, 16, 19];
+  const first = hours[0].hour;
+  const total = hours.length;
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 3, marginTop: 4 }}>
-      <strong>Ghiaccio carburatore:</strong>
-      {!periods?.length ? (
-        <div>N/D</div>
-      ) : (
+    <div style={{ display: "flex", flexDirection: "column", gap: 4, marginTop: 6 }}>
+      <div><strong>Migliori:</strong> {bestWindowsText(best)}</div>
+      <div role="img" aria-label={`Condizioni orarie dalle 07 alle 19. Migliori: ${bestWindowsText(best)}`} style={{ display: "flex", gap: 1, width: "100%" }}>
+        {hours.map((h) => {
+          const k = sevKey(h.severity);
+          const label = `${String(h.hour).padStart(2, "0")}:00 · ${SEVERITY_LABELS[k]}${h.reasons.length ? ` · ${h.reasons.join(", ")}` : ""}`;
+          return <div key={h.hour} title={label} aria-label={label} style={{ flex: "1 1 0", minWidth: 20, height: 18, backgroundColor: SEVERITY_COLORS[k], borderRadius: 2 }} />;
+        })}
+      </div>
+      <div style={{ position: "relative", height: 14, fontSize: "0.68rem", color: "var(--text-muted)", fontVariantNumeric: "tabular-nums" }} aria-hidden="true">
+        {ticks.map((t) => {
+          const pos = ((t - first) / total) * 100;
+          return (
+            <span key={t} style={{ position: "absolute", left: `${pos}%`, transform: t === 19 ? "translateX(-100%)" : t === 7 ? "none" : "translateX(-50%)" }}>
+              {String(t).padStart(2, "0")}
+            </span>
+          );
+        })}
+      </div>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: "2px 10px", fontSize: "0.68rem" }}>
+        {["0", "1", "2", "3", "nd"].map((k) => (
+          <span key={k} style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+            <span style={{ width: 9, height: 9, borderRadius: 2, backgroundColor: SEVERITY_COLORS[k], display: "inline-block" }} />
+            {SEVERITY_LABELS[k]}
+          </span>
+        ))}
+      </div>
+      {groups.length > 0 && (
         <div style={{ display: "flex", flexDirection: "column", gap: 1, fontSize: "0.78rem", lineHeight: 1.4 }}>
-          {periods.map(({ level, start, end, cruise, descent }) => {
-            const range = start === end ? start : `${start}–${end}`;
-            return (
-              <div key={`${level}-${start}-${end}`} style={{ display: "grid", gridTemplateColumns: "18px minmax(0, 1fr) minmax(0, 1fr)", alignItems: "start", columnGap: 6, width: "100%", fontVariantNumeric: "tabular-nums" }}>
-                <span>{carbIcingMarker(level)}</span>
-                <span>{range}</span>
-                <span style={{ textAlign: "right", overflowWrap: "anywhere" }}>
-                  {level === "nd" ? "N/D" : (<>Crociera: {cruise}<br />Discesa: {descent}</>)}
-                </span>
-              </div>
-            );
-          })}
+          {groups.map((g) => (
+            <div key={`${g.start}-${g.end}`}>
+              {SEVERITY_EMOJI[sevKey(g.severity)]} {g.start}–{g.end}: {g.reasons.join(", ") || SEVERITY_LABELS[sevKey(g.severity)]}
+            </div>
+          ))}
         </div>
       )}
-    </div>
-  );
-}
-
-function VisibilitySummary({ dayData }: { dayData: any }) {
-  const periods = dayData.visibilityTimeline as VisibilityPeriod[] | null;
-
-  if (!periods?.length) {
-    return <div><strong>Visibilità:</strong> N/D</div>;
-  }
-
-  if (periods.length === 1) {
-    const [{ category, averageVisibilityM }] = periods;
-    return (
-      <div style={{ display: "flex", alignItems: "baseline", gap: 8 }}>
-        <strong>Visibilità:</strong>
-        <span title={`${category}: media diurna ${formatVisibility(averageVisibilityM)}`} aria-label={`${category}, visibilità media ${formatVisibility(averageVisibilityM)}`}>
-          {visibilityMarker(category)} {formatVisibility(averageVisibilityM)}
-        </span>
-      </div>
-    );
-  }
-
-  return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 3 }}>
-      <strong>Visibilità:</strong>
-      <VisibilityTimeline periods={periods} />
     </div>
   );
 }
@@ -225,8 +221,7 @@ export default function WeekendWeatherBriefing({
                     <div style={{ fontSize: "0.85rem", lineHeight: 1.6, color: "var(--text-muted)", borderTop: "1px solid var(--border)", paddingTop: 12 }}>
                       <div><strong>Vento:</strong> {dayData.windSpeed} km/h (Raffiche: {dayData.windGusts} km/h)</div>
                       <div><strong>Precipitazioni:</strong> {dayData.precipSum} mm ({dayData.precipProb}%)</div>
-                      <VisibilitySummary dayData={dayData} />
-                      <CarbIcingTimeline periods={dayData.carbIcingTimeline as CarbIcingPeriod[] | null} />
+                      <DayConditionsBar hours={dayData.hourlyConditions as HourCondition[] | null} best={dayData.bestWindows as BestWindows | null} />
                     </div>
                   </div>
 

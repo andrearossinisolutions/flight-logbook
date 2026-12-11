@@ -13,7 +13,8 @@ import {
 import { buildMonthlyReportEmail } from "@/lib/monthly-report-email";
 import { getMonthlyMaintenanceShares } from "@/lib/maintenance";
 import { calculateHistoricalReports } from "@/lib/reports";
-import { carbIcingRisk, carbIcingMarker, type CarbIcingPeriod } from "@/lib/carb-icing";
+import { carbIcingRisk, type CarbIcingPeriod } from "@/lib/carb-icing";
+import { evaluateHour, computeBestWindows, groupConditions, bestWindowsText, SEVERITY_COLORS, SEVERITY_EMOJI, SEVERITY_LABELS, sevKey, FIRST_HOUR, LAST_HOUR, type HourCondition, type BestWindows } from "@/lib/weather-windows";
 import {
   fetchMetar,
   fetchTaf,
@@ -1623,6 +1624,19 @@ export async function fetchWeekendWeather(
           []
         ).map(({ level, start, end, cruise, descent }: CarbIcingPeriod & { lastHourIndex: number }) => ({ level, start, end, cruise, descent }));
 
+        // Condizioni orarie combinate 07-19 (12 fasce): una sola estrazione delle ore, usata da card e mail.
+        const hourlyConditions: HourCondition[] = [];
+        (data.hourly?.time ?? []).forEach((time: string, hourIdx: number) => {
+          const h = Number(time.slice(11, 13));
+          if (!time.startsWith(dateStr) || h < FIRST_HOUR || h > LAST_HOUR) return;
+          const vis = data.hourly.visibility?.[hourIdx];
+          const risk = carbIcingRisk(data.hourly.temperature_2m?.[hourIdx], data.hourly.dew_point_2m?.[hourIdx]);
+          hourlyConditions.push(
+            evaluateHour(h, { visibilityM: typeof vis === "number" ? vis : null, carbIcingLevel: risk ? risk.level : "nd" })
+          );
+        });
+        const bestWindows: BestWindows = computeBestWindows(hourlyConditions);
+
         const wInfo = weatherCodeToText(code);
         const lowVisibility = visibilityMinM != null && visibilityMinM < 2500;
         const visibilityIndicatesFog = lowVisibility && !isPrecipitationWeatherCode(code);
@@ -1656,6 +1670,8 @@ export async function fetchWeekendWeather(
           vfrReasons: vfr.reasons,
           vfrVisibilityInfo: vfr.visibilityInfo,
           carbIcingTimeline,
+          hourlyConditions,
+          bestWindows,
         };
       }
     }
@@ -1666,32 +1682,31 @@ export async function fetchWeekendWeather(
   }
 }
 
-function carbIcingRangeLabel(p: CarbIcingPeriod): string {
-  return p.start === p.end ? p.start : `${p.start}–${p.end}`;
+function conditionsText(day: { hourlyConditions?: HourCondition[]; bestWindows?: BestWindows } | null | undefined): string {
+  if (!day?.hourlyConditions?.length) return "\n  Condizioni 07–19: dati non disponibili";
+  const lines = groupConditions(day.hourlyConditions)
+    .filter((g) => g.severity !== 0)
+    .map((g) => `\n    ${SEVERITY_EMOJI[sevKey(g.severity)]} ${g.start}–${g.end}: ${g.reasons.join(", ") || SEVERITY_LABELS[sevKey(g.severity)]}`)
+    .join("");
+  const strip = day.hourlyConditions.map((h) => SEVERITY_EMOJI[sevKey(h.severity)]).join("");
+  return `\n  Condizioni 07–19: ${strip}\n  Migliori: ${bestWindowsText(day.bestWindows)}${lines}`;
 }
 
-function carbIcingRightLabel(p: CarbIcingPeriod): string {
-  return p.level === "nd" ? "N/D" : `Crociera: ${p.cruise}, Discesa: ${p.descent}`;
-}
-
-function carbIcingRightHtml(p: CarbIcingPeriod): string {
-  return p.level === "nd" ? "N/D" : `Crociera: ${p.cruise}<br />Discesa: ${p.descent}`;
-}
-
-function carbIcingText(timeline: CarbIcingPeriod[] | null | undefined): string {
-  if (!timeline?.length) return "\n  Ghiaccio carburatore: N/D";
-  return "\n  Ghiaccio carburatore:" + timeline.map((p) => `\n    ${carbIcingMarker(p.level)} ${carbIcingRangeLabel(p)} ${carbIcingRightLabel(p)}`).join("");
-}
-
-function carbIcingHtml(timeline: CarbIcingPeriod[] | null | undefined): string {
-  const rows = timeline?.length
-    ? timeline
-        .map(
-          (p) => `<tr><td style="padding: 1px 6px 1px 0;">${carbIcingMarker(p.level)}</td><td style="padding: 1px 12px 1px 0;">${carbIcingRangeLabel(p)}</td><td style="padding: 1px 0; text-align: right;">${carbIcingRightHtml(p)}</td></tr>`
-        )
-        .join("")
-    : `<tr><td colspan="3">N/D</td></tr>`;
-  return `<strong>Ghiaccio carburatore:</strong><table style="font-size: 12px; border-collapse: collapse; margin-top: 2px;">${rows}</table><br />`;
+function conditionsHtml(day: { hourlyConditions?: HourCondition[]; bestWindows?: BestWindows } | null | undefined): string {
+  if (!day?.hourlyConditions?.length) return `<strong>Condizioni 07–19:</strong> dati non disponibili<br />`;
+  const cells = day.hourlyConditions
+    .map((h) => {
+      const k = sevKey(h.severity);
+      return `<td bgcolor="${SEVERITY_COLORS[k]}" title="${String(h.hour).padStart(2, "0")}:00 ${escapeHtml(SEVERITY_LABELS[k])}" style="background-color: ${SEVERITY_COLORS[k]}; height: 14px; font-size: 1px; line-height: 14px; border-left: 1px solid #ffffff;">&nbsp;</td>`;
+    })
+    .join("");
+  const labels = `<table width="100%" cellpadding="0" cellspacing="0" style="font-size: 10px; color: #6b7280; margin-top: 2px;"><tr><td align="left">07</td><td align="center">10</td><td align="center">13</td><td align="center">16</td><td align="right">19</td></tr></table>`;
+  const reasons = groupConditions(day.hourlyConditions)
+    .filter((g) => g.severity !== 0)
+    .map((g) => `<div style="font-size: 12px; color: #4b5563;">${SEVERITY_EMOJI[sevKey(g.severity)]} ${g.start}–${g.end}: ${escapeHtml(g.reasons.join(", ") || SEVERITY_LABELS[sevKey(g.severity)])}</div>`)
+    .join("");
+  return `<strong>Migliori:</strong> ${escapeHtml(bestWindowsText(day.bestWindows))}
+    <table width="100%" cellpadding="0" cellspacing="0" style="border-collapse: collapse; margin-top: 4px;"><tr>${cells}</tr></table>${labels}${reasons}<br />`;
 }
 
 function buildWeekendWeatherDigestEmail(args: {
@@ -1715,17 +1730,17 @@ function buildWeekendWeatherDigestEmail(args: {
   if (baseWeather.friday) {
     text += `Venerdì: ${baseWeather.friday.weatherEmoji} ${baseWeather.friday.weatherText}, VFR: ${baseWeather.friday.vfrLabel}` +
       (baseWeather.friday.vfrVisibilityInfo ? `\n  ${baseWeather.friday.vfrVisibilityInfo}` : "") +
-      carbIcingText(baseWeather.friday.carbIcingTimeline) + "\n";
+      conditionsText(baseWeather.friday) + "\n";
   }
   if (baseWeather.saturday) {
     text += `Sabato: ${baseWeather.saturday.weatherEmoji} ${baseWeather.saturday.weatherText}, VFR: ${baseWeather.saturday.vfrLabel}` +
       (baseWeather.saturday.vfrVisibilityInfo ? `\n  ${baseWeather.saturday.vfrVisibilityInfo}` : "") +
-      carbIcingText(baseWeather.saturday.carbIcingTimeline) + "\n";
+      conditionsText(baseWeather.saturday) + "\n";
   }
   if (baseWeather.sunday) {
     text += `Domenica: ${baseWeather.sunday.weatherEmoji} ${baseWeather.sunday.weatherText}, VFR: ${baseWeather.sunday.vfrLabel}` +
       (baseWeather.sunday.vfrVisibilityInfo ? `\n  ${baseWeather.sunday.vfrVisibilityInfo}` : "") +
-      carbIcingText(baseWeather.sunday.carbIcingTimeline) + "\n";
+      conditionsText(baseWeather.sunday) + "\n";
   }
 
   const formatDayHtml = (dayKey: string, dayLabel: string, data: any) => {
@@ -1744,7 +1759,7 @@ function buildWeekendWeatherDigestEmail(args: {
         <div style="font-size: 14px; color: #4b5563; line-height: 1.5;">
           <strong>Vento:</strong> ${data.windSpeed} km/h (Raffiche a ${data.windGusts} km/h)<br />
           <strong>Precipitazioni:</strong> ${data.precipSum} mm (Probabilità: ${data.precipProb}%)<br />
-          ${carbIcingHtml(data.carbIcingTimeline)}
+          ${conditionsHtml(data)}
           <strong>Indice Volo VFR:</strong> <span style="color: ${data.vfrColor}; font-weight: bold;">${data.vfrLabel}</span>
           ${data.vfrVisibilityInfo ? `<br /><span style="font-size: 12px; color: #4b5563;">${escapeHtml(data.vfrVisibilityInfo)}</span>` : ""}
           ${
