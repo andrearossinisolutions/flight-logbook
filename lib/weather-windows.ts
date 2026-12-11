@@ -10,9 +10,15 @@ export const LAST_HOUR = 18; // 12 segmenti: 07-08 ... 18-19
 export type ConditionInput = {
   visibilityM: number | null | undefined;
   carbIcingLevel: CarbIcingLevel | "nd";
+  /** valori grezzi opzionali, solo per il dettaglio */
+  tempC?: number | null;
+  dewpointC?: number | null;
+  carbCruise?: string;
+  carbDescent?: string;
 };
 
-export type ParamResult = { severity: Severity | null; note: string };
+export type ParamResult = { severity: Severity | null; note: string; /** valore leggibile per il dettaglio */ detail?: string; /** valori numerici grezzi per mostrare intervalli */ raw?: RawValue[]; /** testo aggiuntivo non numerico */ extra?: string };
+export type RawValue = { label: string; value: number; unit: string; decimals: number };
 
 /** Registro estendibile: per aggiungere un parametro basta un nuovo elemento (e il suo input). */
 export const WEATHER_PARAMS: Array<{ id: string; label: string; toSeverity: (input: ConditionInput) => ParamResult }> = [
@@ -20,32 +26,50 @@ export const WEATHER_PARAMS: Array<{ id: string; label: string; toSeverity: (inp
     id: "visibility",
     label: "Visibilità",
     toSeverity: ({ visibilityM }) => {
-      if (visibilityM == null) return { severity: null, note: "Visibilità N/D" };
-      if (visibilityM < 2500) return { severity: 3, note: "Visibilità sconsigliata" };
-      if (visibilityM <= 5000) return { severity: 1, note: "Visibilità marginale" };
-      return { severity: 0, note: "" };
+      if (visibilityM == null) return { severity: null, note: "Visibilità N/D", detail: "N/D" };
+      const detail = visibilityM < 1000 ? "< 1 km" : visibilityM > 10000 ? "> 10 km" : `${(Math.round(visibilityM / 100) / 10).toFixed(1)} km`;
+      const raw = [{ label: "", value: visibilityM / 1000, unit: "km", decimals: 1 }];
+      if (visibilityM < 2500) return { severity: 3, note: "Visibilità sconsigliata", detail, raw };
+      if (visibilityM <= 5000) return { severity: 1, note: "Visibilità marginale", detail, raw };
+      return { severity: 0, note: "", detail, raw };
     },
   },
   {
     id: "carbIcing",
     label: "Ghiaccio carburatore",
-    toSeverity: ({ carbIcingLevel }) => {
-      switch (carbIcingLevel) {
-        case "low":
-          return { severity: 0, note: "" };
-        case "light":
-          return { severity: 1, note: "Ghiaccio carburatore leggero" };
-        case "light-serious":
-        case "moderate":
-          return { severity: 2, note: "Ghiaccio carburatore moderato" };
-        case "serious":
-          return { severity: 3, note: "Ghiaccio carburatore serio" };
-        default:
-          return { severity: null, note: "Ghiaccio carburatore N/D" };
+    toSeverity: (input) => {
+      const { carbIcingLevel } = input;
+      const r = carbToSeverity(carbIcingLevel);
+      if (carbIcingLevel === "nd") return { ...r, detail: "N/D" };
+      const parts: string[] = [];
+      if (typeof input.tempC === "number" && typeof input.dewpointC === "number") parts.push(`${Math.round(input.tempC)}°C / dewpoint ${Math.round(input.dewpointC)}°C`);
+      if (input.carbCruise) parts.push(`crociera: ${input.carbCruise}`);
+      if (input.carbDescent) parts.push(`discesa: ${input.carbDescent}`);
+      const raw: RawValue[] = [];
+      if (typeof input.tempC === "number" && typeof input.dewpointC === "number") {
+        raw.push({ label: "T", value: input.tempC, unit: "°C", decimals: 0 }, { label: "dewpoint", value: input.dewpointC, unit: "°C", decimals: 0 });
       }
+      const extra = [input.carbCruise && `crociera: ${input.carbCruise}`, input.carbDescent && `discesa: ${input.carbDescent}`].filter(Boolean).join(" · ");
+      return { ...r, detail: parts.join(" · ") || undefined, raw: raw.length ? raw : undefined, extra: extra || undefined };
     },
   },
 ];
+
+function carbToSeverity(level: CarbIcingLevel | "nd"): ParamResult {
+  switch (level) {
+    case "low":
+      return { severity: 0, note: "" };
+    case "light":
+      return { severity: 1, note: "Ghiaccio carburatore leggero" };
+    case "light-serious":
+    case "moderate":
+      return { severity: 2, note: "Ghiaccio carburatore moderato" };
+    case "serious":
+      return { severity: 3, note: "Ghiaccio carburatore serio" };
+    default:
+      return { severity: null, note: "Ghiaccio carburatore N/D" };
+  }
+}
 
 export type HourCondition = {
   hour: number;
@@ -53,6 +77,8 @@ export type HourCondition = {
   severity: Severity | null;
   /** motivi dei parametri limitanti (a parità, tutti); vuoto se verde */
   reasons: string[];
+  /** dettaglio per parametro (assente nei dati salvati prima di questa aggiunta) */
+  params?: Array<{ id: string; label: string; severity: Severity | null; detail?: string; raw?: RawValue[]; extra?: string }>;
 };
 
 export type BestWindows = {
@@ -65,14 +91,15 @@ const pad = (h: number) => `${String(h).padStart(2, "0")}:00`;
 
 export function evaluateHour(hour: number, input: ConditionInput): HourCondition {
   const results = WEATHER_PARAMS.map((p) => p.toSeverity(input));
+  const params = WEATHER_PARAMS.map((p, i) => ({ id: p.id, label: p.label, severity: results[i].severity, detail: results[i].detail, raw: results[i].raw, extra: results[i].extra }));
   const known = results.filter((r): r is { severity: Severity; note: string } => r.severity != null);
   const unknown = results.filter((r) => r.severity == null);
-  if (known.length === 0) return { hour, severity: null, reasons: unknown.map((r) => r.note) };
+  if (known.length === 0) return { hour, severity: null, reasons: unknown.map((r) => r.note), params };
   const max = Math.max(...known.map((r) => r.severity)) as Severity;
   const reasons = max === 0 ? [] : known.filter((r) => r.severity === max).map((r) => r.note);
   // Un parametro N/D con gli altri verdi: l'ora non è affidabile, quindi non verde.
-  if (unknown.length > 0 && max < 1) return { hour, severity: null, reasons: unknown.map((r) => r.note) };
-  return { hour, severity: max, reasons: unknown.length > 0 ? [...reasons, ...unknown.map((r) => r.note)] : reasons };
+  if (unknown.length > 0 && max < 1) return { hour, severity: null, reasons: unknown.map((r) => r.note), params };
+  return { hour, severity: max, reasons: unknown.length > 0 ? [...reasons, ...unknown.map((r) => r.note)] : reasons, params };
 }
 
 export function computeBestWindows(hours: HourCondition[]): BestWindows {

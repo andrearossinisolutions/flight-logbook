@@ -52,7 +52,68 @@ function VisibilityTimeline({ periods, compact = false }: { periods: VisibilityP
   );
 }
 
+type DetailGroup = { start: number; end: number; hours: HourCondition[] };
+
+function rangeText(hs: HourCondition[], idx: number): string | null {
+  const items = hs.map((h) => h.params?.[idx]).filter((p) => p != null);
+  const raws = items.map((p) => p!.raw).filter((r): r is NonNullable<typeof r> => !!r);
+  if (!raws.length) return null;
+  const fmt = (v: number, d: number) => v.toFixed(d).replace(".", ",");
+  const parts = raws[0].map((r0, i) => {
+    const vals = raws.map((r) => r[i]?.value).filter((v): v is number => typeof v === "number");
+    const lo = Math.min(...vals);
+    const hi = Math.max(...vals);
+    const d = r0.decimals;
+    const txt = fmt(lo, d) === fmt(hi, d) ? fmt(lo, d) : `${fmt(lo, d)}–${fmt(hi, d)}`;
+    return `${r0.label ? `${r0.label} ` : ""}${txt} ${r0.unit}`;
+  });
+  const extras = Array.from(new Set(items.map((p) => p!.extra).filter(Boolean)));
+  return [...parts, ...extras].join(" · ");
+}
+
+function ConditionsDetail({ hours, selected }: { hours: HourCondition[]; selected: number | null }) {
+  const groups: DetailGroup[] = [];
+  const sig = (x: HourCondition) => JSON.stringify([x.severity, x.params?.map((p) => p.severity) ?? x.reasons]);
+  for (const h of [...hours].sort((a, b) => a.hour - b.hour)) {
+    const last = groups[groups.length - 1];
+    if (last && last.end === h.hour && sig(last.hours[0]) === sig(h)) { last.end = h.hour + 1; last.hours.push(h); }
+    else groups.push({ start: h.hour, end: h.hour + 1, hours: [h] });
+  }
+  const hh = (n: number) => `${String(n).padStart(2, "0")}:00`;
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 6, fontSize: "0.78rem", lineHeight: 1.4 }}>
+      {groups.map(({ start, end, hours: hs }) => {
+        const h = hs[0];
+        const active = selected != null && selected >= start && selected < end;
+        const maxSev = h.params ? Math.max(-1, ...h.params.map((p) => p.severity ?? -1)) : -1;
+        return (
+          <div key={start} style={{ padding: "4px 6px", borderRadius: 4, border: `1px solid ${active ? "var(--text-muted)" : "transparent"}`, backgroundColor: active ? "rgba(128,128,128,0.12)" : undefined }}>
+            <div style={{ fontWeight: 600, fontVariantNumeric: "tabular-nums" }}>{hh(start)}–{hh(end)}</div>
+            {h.params ? (
+              h.params.map((p, idx) => {
+                const k = sevKey(p.severity);
+                const limiting = p.severity != null && p.severity > 0 && p.severity === maxSev;
+                const txt = p.severity == null ? "N/D" : rangeText(hs, idx) ?? p.detail;
+                return (
+                  <div key={p.id} style={{ display: "flex", alignItems: "center", gap: 6, fontWeight: limiting ? 700 : 400 }}>
+                    <span style={{ width: 9, height: 9, borderRadius: 2, backgroundColor: SEVERITY_COLORS[k], display: "inline-block", flex: "none" }} />
+                    <span>{p.label}: {SEVERITY_LABELS[k]}{txt && p.severity != null ? ` (${txt})` : ""}{limiting ? " ← limitante" : ""}</span>
+                  </div>
+                );
+              })
+            ) : (
+              <div>{SEVERITY_EMOJI[sevKey(h.severity)]} {h.reasons.join(", ") || SEVERITY_LABELS[sevKey(h.severity)]} (dettaglio non disponibile per questi dati)</div>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 function DayConditionsBar({ hours, best }: { hours: HourCondition[] | null | undefined; best: BestWindows | null | undefined }) {
+  const [open, setOpen] = useState(false);
+  const [selected, setSelected] = useState<number | null>(null);
   if (!hours?.length) {
     return <div style={{ marginTop: 4 }}><strong>Condizioni 07–19:</strong> dati non disponibili</div>;
   }
@@ -63,11 +124,23 @@ function DayConditionsBar({ hours, best }: { hours: HourCondition[] | null | und
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 4, marginTop: 6 }}>
       <div><strong>Migliori:</strong> {bestWindowsText(best)}</div>
-      <div role="img" aria-label={`Condizioni orarie dalle 07 alle 19. Migliori: ${bestWindowsText(best)}`} style={{ display: "flex", gap: 1, width: "100%" }}>
+      <div role="group" aria-label={`Condizioni orarie dalle 07 alle 19. Migliori: ${bestWindowsText(best)}`} style={{ display: "flex", gap: 1, width: "100%" }}>
         {hours.map((h) => {
           const k = sevKey(h.severity);
           const label = `${String(h.hour).padStart(2, "0")}:00 · ${SEVERITY_LABELS[k]}${h.reasons.length ? ` · ${h.reasons.join(", ")}` : ""}`;
-          return <div key={h.hour} title={label} aria-label={label} style={{ flex: "1 1 0", minWidth: 20, height: 18, backgroundColor: SEVERITY_COLORS[k], borderRadius: 2 }} />;
+          return (
+            <button
+              type="button"
+              key={h.hour}
+              title={label}
+              aria-label={label}
+              aria-expanded={open && selected === h.hour}
+              onClick={() => {
+                if (open && selected === h.hour) { setOpen(false); setSelected(null); } else { setOpen(true); setSelected(h.hour); }
+              }}
+              style={{ flex: "1 1 0", minWidth: 20, height: 18, padding: 0, border: selected === h.hour && open ? "2px solid var(--text-muted)" : "none", backgroundColor: SEVERITY_COLORS[k], borderRadius: 2, cursor: "pointer" }}
+            />
+          );
         })}
       </div>
       <div style={{ position: "relative", height: 14, fontSize: "0.68rem", color: "var(--text-muted)", fontVariantNumeric: "tabular-nums" }} aria-hidden="true">
@@ -88,6 +161,15 @@ function DayConditionsBar({ hours, best }: { hours: HourCondition[] | null | und
           </span>
         ))}
       </div>
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => { setOpen((o) => !o); setSelected(null); }}
+        style={{ alignSelf: "flex-start", fontSize: "0.72rem", background: "none", border: "none", padding: 0, color: "var(--text-muted)", textDecoration: "underline", cursor: "pointer" }}
+      >
+        {open ? "Nascondi dettaglio" : "Mostra dettaglio per fascia"}
+      </button>
+      {open && <ConditionsDetail hours={hours} selected={selected} />}
       {groups.length > 0 && (
         <div style={{ display: "flex", flexDirection: "column", gap: 1, fontSize: "0.78rem", lineHeight: 1.4 }}>
           {groups.map((g) => (

@@ -1632,7 +1632,14 @@ export async function fetchWeekendWeather(
           const vis = data.hourly.visibility?.[hourIdx];
           const risk = carbIcingRisk(data.hourly.temperature_2m?.[hourIdx], data.hourly.dew_point_2m?.[hourIdx]);
           hourlyConditions.push(
-            evaluateHour(h, { visibilityM: typeof vis === "number" ? vis : null, carbIcingLevel: risk ? risk.level : "nd" })
+            evaluateHour(h, {
+              visibilityM: typeof vis === "number" ? vis : null,
+              carbIcingLevel: risk ? risk.level : "nd",
+              tempC: data.hourly.temperature_2m?.[hourIdx],
+              dewpointC: data.hourly.dew_point_2m?.[hourIdx],
+              carbCruise: risk?.cruise,
+              carbDescent: risk?.descent,
+            })
           );
         });
         const bestWindows: BestWindows = computeBestWindows(hourlyConditions);
