@@ -19,6 +19,9 @@ export type ConditionInput = {
   precipMm?: number | null;
   precipProb?: number | null;
   weatherCode?: number | null;
+  /** vento e raffiche a 10 m (km/h); le soglie sono in nodi */
+  windKmh?: number | null;
+  gustKmh?: number | null;
 };
 
 export type ParamResult = { severity: Severity | null; note: string; /** valore leggibile per il dettaglio */ detail?: string; /** valori numerici grezzi per mostrare intervalli */ raw?: RawValue[]; /** testo aggiuntivo non numerico */ extra?: string; /** rischio carburatore in crociera/discesa (Basso/Leggero/Moderato/Serio) */ cruise?: string; descent?: string };
@@ -57,6 +60,20 @@ export const WEATHER_PARAMS: Array<{ id: string; label: string; /** tetto alla s
       const raw = [{ label: "", value: visibilityM / 1000, unit: "km", decimals: 1 }];
       if (visibilityM < 2500) return { severity: 3, note: "Visibilità < 2,5 km", detail, raw };
       if (visibilityM <= 5000) return { severity: 1, note: "Visibilità 2,5–5 km", detail, raw };
+      return { severity: 0, note: "", detail, raw };
+    },
+  },
+  {
+    id: "wind",
+    label: "Vento",
+    toSeverity: ({ windKmh, gustKmh }) => {
+      if (typeof windKmh !== "number" || typeof gustKmh !== "number") return { severity: null, note: "Vento N/D", detail: "N/D" };
+      const windKt = windKmh / 1.852;
+      const gustKt = gustKmh / 1.852;
+      const detail = `${Math.round(windKmh)} km/h (raff. ${Math.round(gustKmh)})`;
+      const raw: RawValue[] = [{ label: "", value: windKmh, unit: "km/h", decimals: 0 }, { label: "raffiche", value: gustKmh, unit: "km/h", decimals: 0 }];
+      if (gustKt > 22 || windKt > 18) return { severity: 3, note: "Vento forte", detail, raw };
+      if (gustKt > 15 || windKt > 12) return { severity: 1, note: "Vento moderato", detail, raw };
       return { severity: 0, note: "", detail, raw };
     },
   },
@@ -201,6 +218,62 @@ export function bestWindowsText(best: BestWindows | null | undefined): string {
   const list = best.windows.map((w) => `${w.start.slice(0, 5)}–${w.end.slice(0, 5)}`).join(", ");
   if (best.severity === 0) return list;
   return `${list} (fascia meno peggio: ${SEVERITY_LABELS[String(best.severity)].toLowerCase()}, non c'è nessuna fascia tutta verde)`;
+}
+
+export type DayIndex = { label: string; color: string; reasons: string };
+
+/** Giudizio del giorno dalle 12 fasce orarie (denominatore fisso 12); N/D non conta né come verde né come rosso. */
+export function computeDayIndex(hours: HourCondition[]): DayIndex {
+  const TOTAL = LAST_HOUR - FIRST_HOUR + 1;
+  const known = hours.filter((h) => h.severity != null);
+  if (known.length < 6) return { label: "Dati non disponibili", color: SEVERITY_COLORS.nd, reasons: "" };
+  const visKm = (h: HourCondition) => h.params?.find((p) => p.id === "visibility")?.raw?.[0]?.value;
+  let great = 0, good = 0, red = 0, orange = 0, goodByVis = 0;
+  for (const h of known) {
+    if (h.severity === 3) red++;
+    else if (h.severity === 2) orange++;
+    else if (h.severity === 1) good++;
+    else if (h.severity === 0) {
+      const v = visKm(h);
+      if (v == null || v < 10) { good++; if (v != null) goodByVis++; } else great++;
+    }
+  }
+  const pct = (n: number) => (n / TOTAL) * 100;
+  let label: string;
+  let color: string;
+  if (pct(red) > 50) { label = "Sconsigliato 🔴"; color = "#dc2626"; }
+  else if (pct(great) >= 70 && red === 0 && orange === 0) { label = "Ottimo 🟢"; color = "#16a34a"; }
+  else if (pct(great + good) >= 50 && pct(red) <= 25) { label = "Buono 🟢"; color = "#15803d"; }
+  else { label = "Marginale 🟡"; color = "#d97706"; }
+
+  // motivi di un'ora senza i parametri N/D (accodati in fondo da evaluateHour): per severità del parametro, non per stringa
+  const realReasons = (h: HourCondition) => {
+    if (!h.params) return h.reasons.filter((r) => r && !r.endsWith("N/D"));
+    const nd = h.params.filter((p) => p.severity == null).length;
+    return h.reasons.slice(0, h.reasons.length - nd).filter(Boolean);
+  };
+  // motivo più frequente tra le ore non volabili (sev 2/3), a parità il più grave; se non ce ne sono, tra le ore sev 1
+  const tally = (sevs: number[]) => {
+    const counts = new Map<string, { n: number; sev: number }>();
+    for (const h of known) {
+      if (!sevs.includes(h.severity as number)) continue;
+      for (const r of realReasons(h)) {
+        const c = counts.get(r) ?? { n: 0, sev: 0 };
+        c.n++;
+        c.sev = Math.max(c.sev, h.severity as number);
+        counts.set(r, c);
+      }
+    }
+    return counts;
+  };
+  let counts = tally([2, 3]);
+  if (counts.size === 0 && label !== "Ottimo 🟢") {
+    counts = tally([1]);
+    if (goodByVis > 0) { const c = counts.get("Visibilità 5–10 km") ?? { n: 0, sev: 1 }; c.n += goodByVis; counts.set("Visibilità 5–10 km", c); }
+  }
+  const top = [...counts.entries()].sort((a, b) => b[1].n - a[1].n || b[1].sev - a[1].sev)[0];
+  const reasons = top ? top[0] : label === "Ottimo 🟢" ? "Nessuna criticità" : "";
+  return { label, color, reasons };
 }
 
 // ---- Dettaglio a mini tabella per fascia (solo vista) ----

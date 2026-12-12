@@ -297,7 +297,7 @@ export default function WeekendWeatherBriefing({
               if (!dayData) return null;
               const vfrReasons = dayData.vfrReasons === "Nessuna criticità"
                 ? ""
-                : dayData.vfrReasons.split(", ").filter((reason: string) => !reason.startsWith("Visibilità")).join(", ");
+                : dayData.vfrReasons;
 
               return (
                 <div key={dayKey} className="card" style={{ padding: 20, backgroundColor: "var(--bg-light)", border: "1px solid var(--border)", display: "flex", flexDirection: "column", justifyContent: "space-between" }}>
