@@ -14,7 +14,7 @@ import { buildMonthlyReportEmail } from "@/lib/monthly-report-email";
 import { getMonthlyMaintenanceShares } from "@/lib/maintenance";
 import { calculateHistoricalReports } from "@/lib/reports";
 import { carbIcingRisk, type CarbIcingPeriod } from "@/lib/carb-icing";
-import { evaluateHour, computeDayIndex, isPrecipitationCode, computeBestWindows, groupConditions, bestWindowsText, SEVERITY_COLORS, SEVERITY_EMOJI, SEVERITY_LABELS, sevKey, FIRST_HOUR, LAST_HOUR, type HourCondition, type BestWindows } from "@/lib/weather-windows";
+import { evaluateHour, computeDayIndex, computeBestWindows, summarizeDaytimeWeather, weatherCodeToText, type DaytimeHour, groupConditions, bestWindowsText, SEVERITY_COLORS, SEVERITY_EMOJI, SEVERITY_LABELS, sevKey, FIRST_HOUR, LAST_HOUR, type HourCondition, type BestWindows } from "@/lib/weather-windows";
 import {
   fetchMetar,
   fetchTaf,
@@ -1367,29 +1367,11 @@ export function getWeekendDates(referenceDate: Date) {
   return { friday, saturday, sunday };
 }
 
-function weatherCodeToText(code: number): { text: string; emoji: string } {
-  if (code === 0) return { text: "Sereno", emoji: "☀️" };
-  if (code === 1 || code === 2) return { text: "Poco nuvoloso", emoji: "🌤️" };
-  if (code === 3) return { text: "Coperto", emoji: "☁️" };
-  if (code === 45 || code === 48) return { text: "Nebbia", emoji: "🌫️" };
-  if (code >= 51 && code <= 57) return { text: "Pioggerella", emoji: "🌧️" };
-  if (code >= 61 && code <= 67) return { text: "Pioggia", emoji: "🌧️" };
-  if (code >= 71 && code <= 77) return { text: "Neve", emoji: "❄️" };
-  if (code >= 80 && code <= 82) return { text: "Rovesci di pioggia", emoji: "🌧️" };
-  if (code >= 85 && code <= 86) return { text: "Rovesci di neve", emoji: "❄️" };
-  if (code >= 95 && code <= 99) return { text: "Temporale", emoji: "⛈️" };
-  return { text: "Variabile", emoji: "⛅" };
-}
-
 function visibilityCategory(visibilityM: number): string {
   if (visibilityM < 2500) return "Sconsigliato";
   if (visibilityM <= 5000) return "Marginale";
   if (visibilityM <= 10000) return "Buona";
   return "Ottima";
-}
-
-function isPrecipitationWeatherCode(code: number): boolean {
-  return isPrecipitationCode(code);
 }
 
 export async function fetchWeekendWeather(
@@ -1414,10 +1396,10 @@ export async function fetchWeekendWeather(
     for (const [dayName, dateStr] of Object.entries(dateKeys)) {
       const idx = data.daily.time.indexOf(dateStr);
       if (idx !== -1) {
-        const tempMax = data.daily.temperature_2m_max[idx];
-        const tempMin = data.daily.temperature_2m_min[idx];
-        const precipSum = data.daily.precipitation_sum[idx] ?? 0;
-        const precipProb = data.daily.precipitation_probability_max[idx] ?? 0;
+        let tempMax = data.daily.temperature_2m_max[idx];
+        let tempMin = data.daily.temperature_2m_min[idx];
+        let precipSum = data.daily.precipitation_sum[idx] ?? 0;
+        let precipProb = data.daily.precipitation_probability_max[idx] ?? 0;
         const windSpeed = data.daily.wind_speed_10m_max[idx] ?? 0;
         const windGusts = data.daily.wind_gusts_10m_max[idx] ?? 0;
         const code = data.daily.weather_code[idx] ?? 0;
@@ -1477,11 +1459,23 @@ export async function fetchWeekendWeather(
 
         // Condizioni orarie combinate 07-19 (12 fasce): una sola estrazione delle ore, usata da card e mail.
         const hourlyConditions: HourCondition[] = [];
+        const daytimeHours: DaytimeHour[] = [];
+        const dayTemps: number[] = [];
+        const dayPrecip: number[] = [];
+        const dayProbs: number[] = [];
         (data.hourly?.time ?? []).forEach((time: string, hourIdx: number) => {
           const h = Number(time.slice(11, 13));
           if (!time.startsWith(dateStr) || h < FIRST_HOUR || h > LAST_HOUR) return;
           const vis = data.hourly.visibility?.[hourIdx];
           const risk = carbIcingRisk(data.hourly.temperature_2m?.[hourIdx], data.hourly.dew_point_2m?.[hourIdx]);
+          const hCode = data.hourly.weather_code?.[hourIdx];
+          const hPrecip = data.hourly.precipitation?.[hourIdx];
+          const hProb = data.hourly.precipitation_probability?.[hourIdx];
+          const hTemp = data.hourly.temperature_2m?.[hourIdx];
+          daytimeHours.push({ weatherCode: typeof hCode === "number" ? hCode : null, precipMm: typeof hPrecip === "number" ? hPrecip : null, visibilityM: typeof vis === "number" ? vis : null });
+          if (typeof hTemp === "number") dayTemps.push(hTemp);
+          if (typeof hPrecip === "number") dayPrecip.push(hPrecip);
+          if (typeof hProb === "number") dayProbs.push(hProb);
           hourlyConditions.push(
             evaluateHour(h, {
               visibilityM: typeof vis === "number" ? vis : null,
@@ -1500,11 +1494,13 @@ export async function fetchWeekendWeather(
         });
         const bestWindows: BestWindows = computeBestWindows(hourlyConditions);
 
-        const wInfo = weatherCodeToText(code);
-        const lowVisibility = visibilityMinM != null && visibilityMinM < 2500;
-        const visibilityIndicatesFog = lowVisibility && !isPrecipitationWeatherCode(code);
-        const weatherText = visibilityIndicatesFog ? "Nebbia" : wInfo.text;
-        const weatherEmoji = visibilityIndicatesFog ? "🌫️" : wInfo.emoji;
+        // titolo, temperature e precipitazioni dalle ore 07-19; fallback ai valori giornalieri se mancano le ore
+        const wInfo = summarizeDaytimeWeather(daytimeHours) ?? weatherCodeToText(code);
+        const weatherText = wInfo.text;
+        const weatherEmoji = wInfo.emoji;
+        if (dayTemps.length > 0) { tempMax = Math.max(...dayTemps); tempMin = Math.min(...dayTemps); }
+        if (dayPrecip.length > 0) precipSum = Math.round(dayPrecip.reduce((a, b) => a + b, 0) * 10) / 10;
+        if (dayProbs.length > 0) precipProb = Math.max(...dayProbs);
         const vfr = computeDayIndex(hourlyConditions);
 
         result[dayName] = {

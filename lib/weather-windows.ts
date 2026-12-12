@@ -272,7 +272,8 @@ export function computeDayIndex(hours: HourCondition[]): DayIndex {
     if (goodByVis > 0) { const c = counts.get("Visibilità 5–10 km") ?? { n: 0, sev: 1 }; c.n += goodByVis; counts.set("Visibilità 5–10 km", c); }
   }
   const top = [...counts.entries()].sort((a, b) => b[1].n - a[1].n || b[1].sev - a[1].sev)[0];
-  const reasons = top ? top[0] : label === "Ottimo 🟢" ? "Nessuna criticità" : "";
+  // nel motivo del giorno la dicitura è per esteso (le fasce restano abbreviate)
+  const reasons = top ? top[0].replace("Ghiaccio carb.", "Ghiaccio carburatore") : label === "Ottimo 🟢" ? "Nessuna criticità" : "";
   return { label, color, reasons };
 }
 
@@ -393,4 +394,71 @@ export function buildDetailTable(hours: HourCondition[]): DetailRow[] | null {
       limiting: max > 0 ? cells.filter(([k, s]) => effOf(k, s) === max).map(([k]) => k) : [],
     };
   });
+}
+
+
+/** Testo ed emoji di un codice meteo WMO. */
+export function weatherCodeToText(code: number): { text: string; emoji: string } {
+  if (code === 0) return { text: "Sereno", emoji: "☀️" };
+  if (code === 1 || code === 2) return { text: "Poco nuvoloso", emoji: "🌤️" };
+  if (code === 3) return { text: "Coperto", emoji: "☁️" };
+  if (code === 45 || code === 48) return { text: "Nebbia", emoji: "🌫️" };
+  if (code >= 51 && code <= 57) return { text: "Pioggerella", emoji: "🌧️" };
+  if (code >= 61 && code <= 67) return { text: "Pioggia", emoji: "🌧️" };
+  if (code >= 71 && code <= 77) return { text: "Neve", emoji: "❄️" };
+  if (code >= 80 && code <= 82) return { text: "Rovesci di pioggia", emoji: "🌧️" };
+  if (code >= 85 && code <= 86) return { text: "Rovesci di neve", emoji: "❄️" };
+  if (code >= 95 && code <= 99) return { text: "Temporale", emoji: "⛈️" };
+  return { text: "Variabile", emoji: "⛅" };
+}
+
+export type DaytimeHour = { weatherCode?: number | null; precipMm?: number | null; visibilityM?: number | null };
+
+/**
+ * Titolo meteo della giornata dalle ore 07-19: una condizione (precipitazione, nebbia) intitola il giorno
+ * solo se interessa almeno il 30% delle 12 ore (>= 4); altrimenti vale il cielo più frequente.
+ * null se nessuna ora ha dati.
+ */
+export function summarizeDaytimeWeather(hours: DaytimeHour[]): { text: string; emoji: string } | null {
+  const MIN_HOURS = Math.ceil((LAST_HOUR - FIRST_HOUR + 1) * 0.3); // 4
+  const code = (h: DaytimeHour) => (typeof h.weatherCode === "number" ? h.weatherCode : null);
+  const usable = hours.filter((h) => code(h) != null || typeof h.precipMm === "number" || typeof h.visibilityM === "number");
+  if (usable.length === 0) return null;
+
+  // a. precipitazione: tipo peggiore tra le ore di precipitazione
+  const rank = (c: number): number => {
+    if (c >= 95 && c <= 99) return 5;
+    if ((c >= 71 && c <= 77) || (c >= 85 && c <= 86)) return 4;
+    if (c >= 61 && c <= 67) return 3;
+    if (c >= 80 && c <= 82) return 2;
+    if (c >= 51 && c <= 57) return 1;
+    return 0;
+  };
+  const precipHours = usable.filter((h) => (typeof h.precipMm === "number" && h.precipMm > 0.1) || (code(h) != null && isPrecipitationCode(code(h) as number)));
+  if (precipHours.length >= MIN_HOURS) {
+    let best = 0;
+    let bestCode: number | null = null;
+    for (const h of precipHours) {
+      const c = code(h);
+      if (c != null && rank(c) > best) { best = rank(c); bestCode = c; }
+    }
+    return bestCode != null ? weatherCodeToText(bestCode) : { text: "Pioggia", emoji: "🌧️" };
+  }
+
+  // b. nebbia
+  const fogHours = usable.filter((h) => code(h) === 45 || code(h) === 48 || (typeof h.visibilityM === "number" && h.visibilityM < 2500));
+  if (fogHours.length >= MIN_HOURS) return { text: "Nebbia", emoji: "🌫️" };
+
+  // c. cielo più frequente (a parità il più nuvoloso)
+  const sky = [0, 0, 0]; // sereno, poco nuvoloso, coperto
+  for (const h of usable) {
+    const c = code(h);
+    if (c === 0) sky[0]++;
+    else if (c === 1 || c === 2) sky[1]++;
+    else if (c === 3) sky[2]++;
+  }
+  if (sky.every((n) => n === 0)) return null;
+  const max = Math.max(...sky);
+  const idx = sky.lastIndexOf(max);
+  return weatherCodeToText([0, 1, 3][idx]);
 }
