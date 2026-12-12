@@ -34,11 +34,15 @@ export const WEATHER_PARAMS: Array<{ id: string; label: string; /** tetto alla s
   {
     id: "precipitation",
     label: "Precipitazioni",
-    toSeverity: ({ precipMm, weatherCode }) => {
+    toSeverity: ({ precipMm, precipProb, weatherCode }) => {
       const mm = typeof precipMm === "number" ? precipMm : null;
       const code = typeof weatherCode === "number" ? weatherCode : null;
       if (mm == null && code == null) return { severity: null, note: "Precipitazioni N/D", detail: "N/D" };
-      const raw = mm != null ? [{ label: "", value: mm, unit: "mm", decimals: 1 }] : undefined;
+      // la probabilità è solo informativa (raw con label "prob"): non entra in severità, ragioni né raggruppamenti
+      const rawList: RawValue[] = [];
+      if (mm != null) rawList.push({ label: "", value: mm, unit: "mm", decimals: 1 });
+      if (typeof precipProb === "number") rawList.push({ label: "prob", value: precipProb, unit: "%", decimals: 0 });
+      const raw = rawList.length ? rawList : undefined;
       // la probabilità non entra nella severità; il nome ragione resta senza mm per non spezzare le fasce
       if ((mm != null && mm > 0.1) || (code != null && isPrecipitationCode(code))) return { severity: 3, note: "Precipitazioni", detail: mm != null ? `${mm.toFixed(1).replace(".", ",")} mm` : undefined, raw };
       return { severity: 0, note: "", detail: mm != null ? `${mm.toFixed(1).replace(".", ",")} mm` : undefined, raw };
@@ -257,12 +261,13 @@ export type DetailRow = {
 export function buildDetailTable(hours: HourCondition[]): DetailRow[] | null {
   const sorted = [...hours].sort((a, b) => a.hour - b.hour);
   if (!sorted.length || sorted.some((h) => !h.params)) return null;
-  type Info = { h: HourCondition; hasPrec: boolean; prec: number | null; precSev: Severity | null; vis: number | null; visSev: Severity | null; t: number | null; d: number | null; cr?: string; de?: string; crSev: Severity | null; deSev: Severity | null };
+  type Info = { h: HourCondition; hasPrec: boolean; prec: number | null; prob: number | null; precSev: Severity | null; vis: number | null; visSev: Severity | null; t: number | null; d: number | null; cr?: string; de?: string; crSev: Severity | null; deSev: Severity | null };
   const infos: Info[] = sorted.map((h) => {
     const vp = h.params!.find((p) => p.id === "visibility");
     const cp = h.params!.find((p) => p.id === "carbIcing");
     const pp = h.params!.find((p) => p.id === "precipitation");
-    const pr = pp?.raw?.[0]?.value;
+    const pr = pp?.raw?.find((r) => r.unit === "mm")?.value;
+    const prb = pp?.raw?.find((r) => r.label === "prob")?.value;
     const vr = vp?.raw?.[0]?.value;
     const t = cp?.raw?.find((r) => r.label === "T")?.value;
     const d = cp?.raw?.find((r) => r.label === "dewpoint")?.value;
@@ -270,7 +275,7 @@ export function buildDetailTable(hours: HourCondition[]): DetailRow[] | null {
     const de = cp ? carbText(cp, "descent") : undefined;
     // senza testi, ripiego sulla severità del parametro (mai verde se N/D)
     return {
-      h, hasPrec: !!pp, prec: typeof pr === "number" ? pr : null, precSev: pp ? pp.severity : null,
+      h, hasPrec: !!pp, prec: typeof pr === "number" ? pr : null, prob: typeof prb === "number" ? prb : null, precSev: pp ? pp.severity : null,
       vis: typeof vr === "number" ? vr : null, visSev: vp ? vp.severity : null,
       t: typeof t === "number" ? t : null, d: typeof d === "number" ? d : null, cr, de,
       crSev: cp?.severity == null ? null : carbLevelToSeverity(cr), deSev: cp?.severity == null ? null : carbLevelToSeverity(de),
@@ -294,9 +299,12 @@ export function buildDetailTable(hours: HourCondition[]): DetailRow[] | null {
     const deT = uniq(c.map((i) => i.de));
     const visibility: DetailCell = { severity: f.visSev, text: f.visSev == null || !v.length ? "N/D" : `${formatVisibilityKm(Math.min(...v), Math.max(...v))} km` };
     const pm = nums(c.map((i) => i.prec));
+    const pb = nums(c.map((i) => i.prob));
+    const mmText = pm.length && Math.max(...pm) < 0.1 ? "< 0,1 mm" : pm.length ? `${formatCompactRange(Math.min(...pm), Math.max(...pm), 1).replace(/,0(?!\d)/g, "")} mm` : "presente";
+    const probText = pb.length ? ` (${formatCompactRange(Math.min(...pb), Math.max(...pb))}%)` : "";
     const precipitation: DetailCell | null = !f.hasPrec || f.precSev === 0 ? null : {
       severity: f.precSev,
-      text: f.precSev == null ? "N/D" : pm.length && Math.max(...pm) < 0.1 ? "< 0,1 mm" : pm.length ? `${formatCompactRange(Math.min(...pm), Math.max(...pm), 1).replace(/,0(?!\d)/g, "")} mm` : "presente",
+      text: f.precSev == null ? "N/D" : `${mmText}${probText}`,
     };
     const cruise: DetailCell = { severity: f.crSev, text: f.crSev == null ? "N/D" : crT.join("/") };
     const descent: DetailCell = { severity: f.deSev, text: f.deSev == null ? "N/D" : deT.join("/") };
