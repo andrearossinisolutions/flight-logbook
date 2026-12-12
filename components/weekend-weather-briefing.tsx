@@ -62,7 +62,7 @@ function Level({ label, cell, limiting }: { label: string; cell: DetailCell; lim
   return (
     <div style={{ display: "flex", alignItems: "flex-start", gap: 4, minWidth: 0, width: "fit-content", maxWidth: "100%", padding: "0 2px", fontWeight: limiting ? 700 : 400, outline: limiting ? "1px solid var(--text-muted)" : undefined, outlineOffset: -1, borderRadius: 3 }}>
       <span aria-hidden="true" style={{ width: 8, height: 8, marginTop: "0.35em", borderRadius: 2, backgroundColor: SEVERITY_COLORS[k], display: "inline-block", flex: "none" }} />
-      <span title={SEVERITY_LABELS[k]} style={{ minWidth: 0, color: cell.severity == null ? "var(--text-muted)" : undefined }}>{label} {cell.text}</span>
+      <span title={SEVERITY_LABELS[k]} style={{ minWidth: 0, color: cell.severity == null ? "var(--text-muted)" : undefined }}>{label} {cell.text === "N/D" ? cell.text : cell.text.toLowerCase()}</span>
     </div>
   );
 }
