@@ -36,7 +36,7 @@ export const WEATHER_PARAMS: Array<{ id: string; label: string; /** tetto alla s
   },
   {
     id: "carbIcing",
-    label: "Ghiaccio carburatore",
+    label: "Ghiaccio carb.",
     maxSeverity: 2, // da solo il ghiaccio non supera l'arancione
     toSeverity: (input) => {
       const { carbIcingLevel } = input;
@@ -61,14 +61,14 @@ function carbToSeverity(level: CarbIcingLevel | "nd"): ParamResult {
     case "low":
       return { severity: 0, note: "" };
     case "light":
-      return { severity: 1, note: "Ghiaccio carburatore leggero" };
+      return { severity: 1, note: "Ghiaccio carb. leggero" };
     case "light-serious":
     case "moderate":
-      return { severity: 2, note: "Ghiaccio carburatore moderato" };
+      return { severity: 2, note: "Ghiaccio carb. moderato" };
     case "serious":
-      return { severity: 3, note: "Ghiaccio carburatore serio" };
+      return { severity: 3, note: "Ghiaccio carb. serio" };
     default:
-      return { severity: null, note: "Ghiaccio carburatore N/D" };
+      return { severity: null, note: "Ghiaccio carb. N/D" };
   }
 }
 

@@ -110,6 +110,7 @@ function DetailTable({ hours }: { hours: HourCondition[] }) {
 
 function ConditionsDetail({ hours, selected }: { hours: HourCondition[]; selected: number | null }) {
   const groups = groupConditions(hours);
+  const hasTables = buildDetailTable(hours) != null;
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 6, fontSize: "0.78rem", lineHeight: 1.4 }}>
       {groups.map((g) => {
@@ -126,6 +127,7 @@ function ConditionsDetail({ hours, selected }: { hours: HourCondition[]; selecte
           </div>
         );
       })}
+      {hasTables && <div style={{ fontSize: "0.68rem", fontStyle: "italic", color: "var(--text-muted)" }}>In grassetto: ciò che decide il colore della fascia</div>}
     </div>
   );
 }
@@ -141,7 +143,7 @@ function DayConditionsBar({ hours }: { hours: HourCondition[] | null | undefined
   const total = hours.length;
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 4, marginTop: 6 }}>
-      <div style={{ fontSize: "0.72rem", fontWeight: 600, color: "var(--text-muted)" }}>Rischi nella giornata</div>
+      <div><strong>Rischi nella giornata:</strong></div>
       <div role="group" aria-label={`Rischi nella giornata, condizioni orarie dalle 07 alle 19`} style={{ display: "flex", gap: 1, width: "100%" }}>
         {hours.map((h) => {
           const k = sevKey(h.severity);
