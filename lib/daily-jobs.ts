@@ -1631,8 +1631,7 @@ export async function fetchWeekendWeather(
           if (!time.startsWith(dateStr) || h < FIRST_HOUR || h > LAST_HOUR) return;
           const vis = data.hourly.visibility?.[hourIdx];
           const risk = carbIcingRisk(data.hourly.temperature_2m?.[hourIdx], data.hourly.dew_point_2m?.[hourIdx]);
-          hourlyConditions.push(
-            evaluateHour(h, {
+          const evaluated = evaluateHour(h, {
               visibilityM: typeof vis === "number" ? vis : null,
               carbIcingLevel: risk ? risk.level : "nd",
               tempC: data.hourly.temperature_2m?.[hourIdx],
@@ -1642,8 +1641,24 @@ export async function fetchWeekendWeather(
               precipMm: data.hourly.precipitation?.[hourIdx],
               precipProb: data.hourly.precipitation_probability?.[hourIdx],
               weatherCode: data.hourly.weather_code?.[hourIdx],
-            })
-          );
+            });
+          hourlyConditions.push(evaluated);
+          // TEMP-DIAG: da rimuovere
+          if (h >= 4 && h <= 9 && dateStr === new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Rome" }).format(new Date())) {
+            const pp = evaluated.params?.find((p) => p.id === "precipitation");
+            console.log("[DIAG-PRECIP]", JSON.stringify({
+              lat, lon, dateStr, h,
+              precipMm: data.hourly.precipitation?.[hourIdx],
+              precipProb: data.hourly.precipitation_probability?.[hourIdx],
+              weatherCode: data.hourly.weather_code?.[hourIdx],
+              visibilityM: vis,
+              hourSeverity: evaluated.severity,
+              precipSeverity: pp?.severity,
+              precipNote: evaluated.reasons,
+              hasPrecipParam: !!pp,
+              lens: { time: data.hourly.time?.length, precipitation: data.hourly.precipitation?.length, weather_code: data.hourly.weather_code?.length },
+            }));
+          }
         });
         const bestWindows: BestWindows = computeBestWindows(hourlyConditions);
 
