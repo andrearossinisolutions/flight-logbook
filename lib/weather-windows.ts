@@ -21,7 +21,7 @@ export type ParamResult = { severity: Severity | null; note: string; /** valore 
 export type RawValue = { label: string; value: number; unit: string; decimals: number };
 
 /** Registro estendibile: per aggiungere un parametro basta un nuovo elemento (e il suo input). */
-export const WEATHER_PARAMS: Array<{ id: string; label: string; toSeverity: (input: ConditionInput) => ParamResult }> = [
+export const WEATHER_PARAMS: Array<{ id: string; label: string; /** tetto alla severità con cui il parametro conta nell'aggregato (ora/fascia/barra); le celle di dettaglio mostrano la severità reale */ maxSeverity?: Severity; toSeverity: (input: ConditionInput) => ParamResult }> = [
   {
     id: "visibility",
     label: "Visibilità",
@@ -37,6 +37,7 @@ export const WEATHER_PARAMS: Array<{ id: string; label: string; toSeverity: (inp
   {
     id: "carbIcing",
     label: "Ghiaccio carburatore",
+    maxSeverity: 2, // da solo il ghiaccio non supera l'arancione
     toSeverity: (input) => {
       const { carbIcingLevel } = input;
       const r = carbToSeverity(carbIcingLevel);
@@ -92,7 +93,9 @@ const pad = (h: number) => `${String(h).padStart(2, "0")}:00`;
 export function evaluateHour(hour: number, input: ConditionInput): HourCondition {
   const results = WEATHER_PARAMS.map((p) => p.toSeverity(input));
   const params = WEATHER_PARAMS.map((p, i) => ({ id: p.id, label: p.label, severity: results[i].severity, detail: results[i].detail, raw: results[i].raw, extra: results[i].extra, cruise: results[i].cruise, descent: results[i].descent }));
-  const known = results.filter((r): r is { severity: Severity; note: string } => r.severity != null);
+  // Severità efficace = reale, con il tetto del parametro (maxSeverity) se presente.
+  const eff = results.map((r, i) => (r.severity == null ? null : (Math.min(r.severity, WEATHER_PARAMS[i].maxSeverity ?? 3) as Severity)));
+  const known = results.map((r, i) => ({ note: r.note, severity: eff[i] })).filter((r): r is { note: string; severity: Severity } => r.severity != null);
   const unknown = results.filter((r) => r.severity == null);
   if (known.length === 0) return { hour, severity: null, reasons: unknown.map((r) => r.note), params };
   const max = Math.max(...known.map((r) => r.severity)) as Severity;
@@ -260,13 +263,16 @@ export function buildDetailTable(hours: HourCondition[]): DetailRow[] | null {
     const cruise: DetailCell = { severity: f.crSev, text: f.crSev == null ? "N/D" : crT.join("/") };
     const descent: DetailCell = { severity: f.deSev, text: f.deSev == null ? "N/D" : deT.join("/") };
     const cells: Array<["visibility" | "cruise" | "descent", Severity | null]> = [["visibility", f.visSev], ["cruise", f.crSev], ["descent", f.deSev]];
-    const max = Math.max(0, ...cells.map(([, s]) => (s == null ? 0 : s)));
+    // la limitante segue la severità aggregata (con il tetto del ghiaccio), le celle restano reali
+    const iceCap = WEATHER_PARAMS.find((p) => p.id === "carbIcing")?.maxSeverity ?? 3;
+    const effOf = (k: string, s: Severity | null) => (s == null ? 0 : k === "visibility" ? s : Math.min(s, iceCap));
+    const max = Math.max(0, ...cells.map(([k, s]) => effOf(k, s)));
     return {
       start: c[0].h.hour, end: c[c.length - 1].h.hour + 1, visibility,
       temp: t.length ? formatRange(Math.min(...t), Math.max(...t), "°C") : null,
       dew: d.length ? formatRange(Math.min(...d), Math.max(...d), "°C") : null,
       cruise, descent,
-      limiting: max > 0 ? cells.filter(([, s]) => s === max).map(([k]) => k) : [],
+      limiting: max > 0 ? cells.filter(([k, s]) => effOf(k, s) === max).map(([k]) => k) : [],
     };
   });
 }
