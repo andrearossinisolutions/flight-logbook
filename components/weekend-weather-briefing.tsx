@@ -60,7 +60,7 @@ const hourRange = (start: number, end: number) => `${String(start).padStart(2, "
 function Level({ label, cell, limiting }: { label: string; cell: DetailCell; limiting: boolean }) {
   const k = sevKey(cell.severity);
   return (
-    <div style={{ display: "flex", alignItems: "flex-start", gap: 4, minWidth: 0, width: "fit-content", maxWidth: "100%", whiteSpace: "nowrap", overflowWrap: "anywhere", padding: "0 2px", fontWeight: limiting ? 700 : 400, outline: limiting ? "1px solid var(--text-muted)" : undefined, outlineOffset: -1, borderRadius: 3 }}>
+    <div style={{ display: "flex", alignItems: "flex-start", gap: 4, minWidth: 0, width: "fit-content", maxWidth: "100%", padding: "0 2px", fontWeight: limiting ? 700 : 400, outline: limiting ? "1px solid var(--text-muted)" : undefined, outlineOffset: -1, borderRadius: 3 }}>
       <span aria-hidden="true" style={{ width: 8, height: 8, marginTop: "0.35em", borderRadius: 2, backgroundColor: SEVERITY_COLORS[k], display: "inline-block", flex: "none" }} />
       <span title={SEVERITY_LABELS[k]} style={{ minWidth: 0, color: cell.severity == null ? "var(--text-muted)" : undefined }}>{label} {cell.text}</span>
     </div>
@@ -88,11 +88,11 @@ function DetailTable({ hours }: { hours: HourCondition[] }) {
           {shown.map((r) => (
             <tr key={r.start} style={{ borderTop: "1px solid var(--border)" }}>
               {multi && <td style={{ ...td, whiteSpace: "nowrap" }}>{hourRange(r.start, r.end)}</td>}
-              <td style={{ ...td, minWidth: 0, overflowWrap: "anywhere" }}>
-                {r.precipitation && <Level label="Prec." cell={r.precipitation} limiting={r.limiting.includes("precipitation")} />}
-                <Level label="Visib." cell={r.visibility} limiting={r.limiting.includes("visibility")} />
-                <Level label="Ghiaccio croc." cell={r.cruise} limiting={r.limiting.includes("cruise")} />
-                <Level label="Ghiaccio disc." cell={r.descent} limiting={r.limiting.includes("descent")} />
+              <td style={{ ...td, minWidth: 0 }}>
+                {r.precipitation && <Level label="Precipitazioni" cell={r.precipitation} limiting={r.limiting.includes("precipitation")} />}
+                <Level label="Visibilità" cell={r.visibility} limiting={r.limiting.includes("visibility")} />
+                <Level label="Ghiaccio crociera" cell={r.cruise} limiting={r.limiting.includes("cruise")} />
+                <Level label="Ghiaccio discesa" cell={r.descent} limiting={r.limiting.includes("descent")} />
                 <div style={{ padding: "0 2px", whiteSpace: "nowrap", color: "var(--text-muted)" }}>Temp/Dew {r.temps ? `${r.temps} °C` : "N/D"}</div>
               </td>
             </tr>
