@@ -81,7 +81,7 @@ function DetailTable({ hours }: { hours: HourCondition[] }) {
           <tr>
             {multi && <th style={{ ...th, width: 54 }}>Ora</th>}
             <th style={{ ...th, width: 68, whiteSpace: "nowrap" }}>Visib. (km)</th>
-            <th style={{ ...th, whiteSpace: "nowrap" }}>Temp/Dew °C · Ghiaccio carb.</th>
+            <th style={{ ...th, whiteSpace: "nowrap" }}>Temp/Dew °C</th>
           </tr>
         </thead>
         <tbody>
@@ -91,6 +91,7 @@ function DetailTable({ hours }: { hours: HourCondition[] }) {
               <td style={{ ...td, whiteSpace: "nowrap" }}><Level cell={r.visibility} limiting={r.limiting.includes("visibility")} /></td>
               <td style={{ ...td, minWidth: 0, overflowWrap: "anywhere" }}>
                 <div style={{ padding: "0 2px", whiteSpace: "nowrap", color: r.temps ? undefined : "var(--text-muted)" }}>{r.temps ?? "N/D"}</div>
+                <div style={{ padding: "0 2px", fontSize: "0.66rem", fontWeight: 400, color: "var(--text-muted)" }}>Ghiaccio carb.</div>
                 <Level label="Croc." cell={r.cruise} limiting={r.limiting.includes("cruise")} />
                 <Level label="Disc." cell={r.descent} limiting={r.limiting.includes("descent")} />
               </td>
