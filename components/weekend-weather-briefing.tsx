@@ -54,6 +54,9 @@ function VisibilityTimeline({ periods, compact = false }: { periods: VisibilityP
 
 const MAX_ROWS = 6;
 
+/** Ore compatte "07–09" (colonna Ora e intestazione di fascia). */
+const hourRange = (start: number, end: number) => `${String(start).padStart(2, "0")}–${String(end).padStart(2, "0")}`;
+
 function Level({ label, cell, limiting }: { label?: string; cell: DetailCell; limiting: boolean }) {
   const k = sevKey(cell.severity);
   return (
@@ -71,7 +74,6 @@ function DetailTable({ hours }: { hours: HourCondition[] }) {
   if (!rows) return <div>Dettaglio non disponibile per questi dati</div>;
   const multi = rows.length > 1;
   const shown = all ? rows : rows.slice(0, MAX_ROWS);
-  const hh = (n: number) => String(n).padStart(2, "0");
   const th = { padding: "2px 4px", textAlign: "left" as const, fontWeight: 600, color: "var(--text-muted)", fontSize: "0.68rem" };
   const td = { padding: "3px 4px", verticalAlign: "top" as const };
   return (
@@ -87,7 +89,7 @@ function DetailTable({ hours }: { hours: HourCondition[] }) {
         <tbody>
           {shown.map((r) => (
             <tr key={r.start} style={{ borderTop: "1px solid var(--border)" }}>
-              {multi && <td style={{ ...td, whiteSpace: "nowrap" }}>{hh(r.start)}–{hh(r.end)}</td>}
+              {multi && <td style={{ ...td, whiteSpace: "nowrap" }}>{hourRange(r.start, r.end)}</td>}
               <td style={{ ...td, whiteSpace: "nowrap" }}><Level cell={r.visibility} limiting={r.limiting.includes("visibility")} /></td>
               <td style={{ ...td, minWidth: 0, overflowWrap: "anywhere" }}>
                 <div style={{ padding: "0 2px", whiteSpace: "nowrap", color: r.temps ? undefined : "var(--text-muted)" }}>{r.temps ?? "N/D"}</div>
@@ -121,7 +123,7 @@ function ConditionsDetail({ hours, selected }: { hours: HourCondition[]; selecte
         return (
           <div key={`${g.start}-${g.end}`} style={{ padding: "4px 2px", borderRadius: 4, border: `1px solid ${active ? "var(--text-muted)" : "transparent"}`, backgroundColor: active ? "rgba(128,128,128,0.12)" : undefined }}>
             <div style={{ fontWeight: 600, marginBottom: 2 }}>
-              {SEVERITY_EMOJI[sevKey(g.severity)]} {g.start}–{g.end}: {g.reasons.join(", ") || SEVERITY_LABELS[sevKey(g.severity)]}
+              {SEVERITY_EMOJI[sevKey(g.severity)]} {hourRange(start, end)}: {g.reasons.join(", ") || SEVERITY_LABELS[sevKey(g.severity)]}
             </div>
             <DetailTable hours={hs} />
           </div>
