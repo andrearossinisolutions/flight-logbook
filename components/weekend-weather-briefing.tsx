@@ -1,6 +1,6 @@
 "use client";
 
-import { bestWindowsText, groupConditions, SEVERITY_COLORS, SEVERITY_EMOJI, SEVERITY_LABELS, sevKey, type BestWindows, type HourCondition } from "@/lib/weather-windows";
+import { bestWindowsText, buildDetailTable, type DetailCell, groupConditions, SEVERITY_COLORS, SEVERITY_EMOJI, SEVERITY_LABELS, sevKey, type BestWindows, type HourCondition } from "@/lib/weather-windows";
 import { useEffect, useState } from "react";
 import { getWeekendWeatherAction } from "@/app/briefing/actions";
 
@@ -52,58 +52,73 @@ function VisibilityTimeline({ periods, compact = false }: { periods: VisibilityP
   );
 }
 
-type DetailGroup = { start: number; end: number; hours: HourCondition[] };
+const MAX_ROWS = 6;
 
-function rangeText(hs: HourCondition[], idx: number): string | null {
-  const items = hs.map((h) => h.params?.[idx]).filter((p) => p != null);
-  const raws = items.map((p) => p!.raw).filter((r): r is NonNullable<typeof r> => !!r);
-  if (!raws.length) return null;
-  const fmt = (v: number, d: number) => v.toFixed(d).replace(".", ",");
-  const parts = raws[0].map((r0, i) => {
-    const vals = raws.map((r) => r[i]?.value).filter((v): v is number => typeof v === "number");
-    const lo = Math.min(...vals);
-    const hi = Math.max(...vals);
-    const d = r0.decimals;
-    const txt = fmt(lo, d) === fmt(hi, d) ? fmt(lo, d) : `${fmt(lo, d)}–${fmt(hi, d)}`;
-    return `${r0.label ? `${r0.label} ` : ""}${txt} ${r0.unit}`;
-  });
-  const extras = Array.from(new Set(items.map((p) => p!.extra).filter(Boolean)));
-  return [...parts, ...extras].join(" · ");
+function Cell({ cell, limiting }: { cell: DetailCell; limiting: boolean }) {
+  const k = sevKey(cell.severity);
+  return (
+    <td style={{ padding: "2px 4px", verticalAlign: "top", fontWeight: limiting ? 700 : 400, outline: limiting ? "1px solid var(--text-muted)" : undefined, outlineOffset: -1, borderRadius: 3 }}>
+      <span style={{ display: "inline-flex", alignItems: "baseline", gap: 4 }}>
+        <span aria-hidden="true" style={{ width: 8, height: 8, borderRadius: 2, backgroundColor: SEVERITY_COLORS[k], display: "inline-block", flex: "none" }} />
+        <span title={SEVERITY_LABELS[k]}>{cell.text}</span>
+      </span>
+    </td>
+  );
+}
+
+function DetailTable({ hours }: { hours: HourCondition[] }) {
+  const [all, setAll] = useState(false);
+  const rows = buildDetailTable(hours);
+  if (!rows) return <div>Dettaglio non disponibile per questi dati</div>;
+  const shown = all ? rows : rows.slice(0, MAX_ROWS);
+  const hh = (n: number) => String(n).padStart(2, "0");
+  const th = { padding: "2px 4px", textAlign: "left" as const, fontWeight: 600, color: "var(--text-muted)", fontSize: "0.68rem" };
+  return (
+    <div style={{ overflowX: "auto" }}>
+      <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.72rem", fontVariantNumeric: "tabular-nums" }}>
+        <thead>
+          <tr>
+            <th style={th}>Ora</th><th style={th}>Visib.</th><th style={th}>T / Dew</th><th style={th}>Crociera</th><th style={th}>Discesa</th>
+          </tr>
+        </thead>
+        <tbody>
+          {shown.map((r) => (
+            <tr key={r.start} style={{ borderTop: "1px solid var(--border)" }}>
+              <td style={{ padding: "2px 4px", verticalAlign: "top", whiteSpace: "nowrap" }}>{hh(r.start)}–{hh(r.end)}</td>
+              <Cell cell={r.visibility} limiting={r.limiting.includes("visibility")} />
+              <td style={{ padding: "2px 4px", verticalAlign: "top" }}>
+                {r.temp == null || r.dew == null ? "N/D" : (<><div>T {r.temp}</div><div>Dew {r.dew}</div></>)}
+              </td>
+              <Cell cell={r.cruise} limiting={r.limiting.includes("cruise")} />
+              <Cell cell={r.descent} limiting={r.limiting.includes("descent")} />
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {rows.length > MAX_ROWS && (
+        <button type="button" onClick={() => setAll((v) => !v)} style={{ fontSize: "0.7rem", background: "none", border: "none", padding: "2px 0", color: "var(--text-muted)", textDecoration: "underline", cursor: "pointer" }}>
+          {all ? "Mostra meno" : `Mostra tutte (${rows.length} righe)`}
+        </button>
+      )}
+    </div>
+  );
 }
 
 function ConditionsDetail({ hours, selected }: { hours: HourCondition[]; selected: number | null }) {
-  const groups: DetailGroup[] = [];
-  const sig = (x: HourCondition) => JSON.stringify([x.severity, x.params?.map((p) => p.severity) ?? x.reasons]);
-  for (const h of [...hours].sort((a, b) => a.hour - b.hour)) {
-    const last = groups[groups.length - 1];
-    if (last && last.end === h.hour && sig(last.hours[0]) === sig(h)) { last.end = h.hour + 1; last.hours.push(h); }
-    else groups.push({ start: h.hour, end: h.hour + 1, hours: [h] });
-  }
-  const hh = (n: number) => `${String(n).padStart(2, "0")}:00`;
+  const groups = groupConditions(hours);
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 6, fontSize: "0.78rem", lineHeight: 1.4 }}>
-      {groups.map(({ start, end, hours: hs }) => {
-        const h = hs[0];
+      {groups.map((g) => {
+        const start = parseInt(g.start, 10);
+        const end = parseInt(g.end, 10);
+        const hs = hours.filter((h) => h.hour >= start && h.hour < end);
         const active = selected != null && selected >= start && selected < end;
-        const maxSev = h.params ? Math.max(-1, ...h.params.map((p) => p.severity ?? -1)) : -1;
         return (
-          <div key={start} style={{ padding: "4px 6px", borderRadius: 4, border: `1px solid ${active ? "var(--text-muted)" : "transparent"}`, backgroundColor: active ? "rgba(128,128,128,0.12)" : undefined }}>
-            <div style={{ fontWeight: 600, fontVariantNumeric: "tabular-nums" }}>{hh(start)}–{hh(end)}</div>
-            {h.params ? (
-              h.params.map((p, idx) => {
-                const k = sevKey(p.severity);
-                const limiting = p.severity != null && p.severity > 0 && p.severity === maxSev;
-                const txt = p.severity == null ? "N/D" : rangeText(hs, idx) ?? p.detail;
-                return (
-                  <div key={p.id} style={{ display: "flex", alignItems: "center", gap: 6, fontWeight: limiting ? 700 : 400 }}>
-                    <span style={{ width: 9, height: 9, borderRadius: 2, backgroundColor: SEVERITY_COLORS[k], display: "inline-block", flex: "none" }} />
-                    <span>{p.label}: {SEVERITY_LABELS[k]}{txt && p.severity != null ? ` (${txt})` : ""}{limiting ? " ← limitante" : ""}</span>
-                  </div>
-                );
-              })
-            ) : (
-              <div>{SEVERITY_EMOJI[sevKey(h.severity)]} {h.reasons.join(", ") || SEVERITY_LABELS[sevKey(h.severity)]} (dettaglio non disponibile per questi dati)</div>
-            )}
+          <div key={`${g.start}-${g.end}`} style={{ padding: "4px 6px", borderRadius: 4, border: `1px solid ${active ? "var(--text-muted)" : "transparent"}`, backgroundColor: active ? "rgba(128,128,128,0.12)" : undefined }}>
+            <div style={{ fontWeight: 600, marginBottom: 2 }}>
+              {SEVERITY_EMOJI[sevKey(g.severity)]} {g.start}–{g.end}: {g.reasons.join(", ") || SEVERITY_LABELS[sevKey(g.severity)]}
+            </div>
+            <DetailTable hours={hs} />
           </div>
         );
       })}
@@ -117,7 +132,6 @@ function DayConditionsBar({ hours, best }: { hours: HourCondition[] | null | und
   if (!hours?.length) {
     return <div style={{ marginTop: 4 }}><strong>Condizioni 07–19:</strong> dati non disponibili</div>;
   }
-  const groups = groupConditions(hours).filter((g) => g.severity !== 0);
   const ticks = [7, 10, 13, 16, 19];
   const first = hours[0].hour;
   const total = hours.length;
@@ -170,15 +184,6 @@ function DayConditionsBar({ hours, best }: { hours: HourCondition[] | null | und
         {open ? "Nascondi dettaglio" : "Mostra dettaglio per fascia"}
       </button>
       {open && <ConditionsDetail hours={hours} selected={selected} />}
-      {groups.length > 0 && (
-        <div style={{ display: "flex", flexDirection: "column", gap: 1, fontSize: "0.78rem", lineHeight: 1.4 }}>
-          {groups.map((g) => (
-            <div key={`${g.start}-${g.end}`}>
-              {SEVERITY_EMOJI[sevKey(g.severity)]} {g.start}–{g.end}: {g.reasons.join(", ") || SEVERITY_LABELS[sevKey(g.severity)]}
-            </div>
-          ))}
-        </div>
-      )}
     </div>
   );
 }
