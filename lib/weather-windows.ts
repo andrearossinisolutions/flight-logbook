@@ -296,7 +296,7 @@ export function buildDetailTable(hours: HourCondition[]): DetailRow[] | null {
     const pm = nums(c.map((i) => i.prec));
     const precipitation: DetailCell | null = !f.hasPrec || f.precSev === 0 ? null : {
       severity: f.precSev,
-      text: f.precSev == null ? "N/D" : pm.length ? `${formatCompactRange(Math.min(...pm), Math.max(...pm), 1).replace(/,0(?!\d)/g, "")} mm` : "presente",
+      text: f.precSev == null ? "N/D" : pm.length && Math.max(...pm) < 0.1 ? "< 0,1 mm" : pm.length ? `${formatCompactRange(Math.min(...pm), Math.max(...pm), 1).replace(/,0(?!\d)/g, "")} mm` : "presente",
     };
     const cruise: DetailCell = { severity: f.crSev, text: f.crSev == null ? "N/D" : crT.join("/") };
     const descent: DetailCell = { severity: f.deSev, text: f.deSev == null ? "N/D" : deT.join("/") };
