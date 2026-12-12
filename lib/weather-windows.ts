@@ -15,13 +15,35 @@ export type ConditionInput = {
   dewpointC?: number | null;
   carbCruise?: string;
   carbDescent?: string;
+  /** precipitazione oraria (mm), probabilità (%, solo informativa) e codice meteo WMO */
+  precipMm?: number | null;
+  precipProb?: number | null;
+  weatherCode?: number | null;
 };
 
 export type ParamResult = { severity: Severity | null; note: string; /** valore leggibile per il dettaglio */ detail?: string; /** valori numerici grezzi per mostrare intervalli */ raw?: RawValue[]; /** testo aggiuntivo non numerico */ extra?: string; /** rischio carburatore in crociera/discesa (Basso/Leggero/Moderato/Serio) */ cruise?: string; descent?: string };
 export type RawValue = { label: string; value: number; unit: string; decimals: number };
 
+/** Codici meteo WMO di precipitazione (pioggia, pioggerella, neve, rovesci, temporali). */
+export function isPrecipitationCode(code: number): boolean {
+  return (code >= 51 && code <= 67) || (code >= 71 && code <= 77) || (code >= 80 && code <= 86) || code >= 95;
+}
+
 /** Registro estendibile: per aggiungere un parametro basta un nuovo elemento (e il suo input). */
 export const WEATHER_PARAMS: Array<{ id: string; label: string; /** tetto alla severità con cui il parametro conta nell'aggregato (ora/fascia/barra); le celle di dettaglio mostrano la severità reale */ maxSeverity?: Severity; toSeverity: (input: ConditionInput) => ParamResult }> = [
+  {
+    id: "precipitation",
+    label: "Precipitazioni",
+    toSeverity: ({ precipMm, weatherCode }) => {
+      const mm = typeof precipMm === "number" ? precipMm : null;
+      const code = typeof weatherCode === "number" ? weatherCode : null;
+      if (mm == null && code == null) return { severity: null, note: "Precipitazioni N/D", detail: "N/D" };
+      const raw = mm != null ? [{ label: "", value: mm, unit: "mm", decimals: 1 }] : undefined;
+      // la probabilità non entra nella severità; il nome ragione resta senza mm per non spezzare le fasce
+      if ((mm != null && mm > 0.1) || (code != null && isPrecipitationCode(code))) return { severity: 3, note: "Precipitazioni", detail: mm != null ? `${mm.toFixed(1).replace(".", ",")} mm` : undefined, raw };
+      return { severity: 0, note: "", detail: mm != null ? `${mm.toFixed(1).replace(".", ",")} mm` : undefined, raw };
+    },
+  },
   {
     id: "visibility",
     label: "Visibilità",
@@ -220,23 +242,27 @@ export type DetailCell = { severity: Severity | null; text: string };
 export type DetailRow = {
   start: number;
   end: number;
+  /** null se il dato non c'è nei dati salvati o se non piove (riga verde non mostrata) */
+  precipitation: DetailCell | null;
   visibility: DetailCell;
   /** "T / Dew" compatto, senza unità (°C è nell'intestazione), null se mancano i dati */
   temps: string | null;
   cruise: DetailCell;
   descent: DetailCell;
   /** colonne limitanti (severità massima > 0 della riga) */
-  limiting: Array<"visibility" | "cruise" | "descent">;
+  limiting: Array<"precipitation" | "visibility" | "cruise" | "descent">;
 };
 
 /** Righe della mini tabella: ore contigue con la stessa tupla di severità (visibilità, crociera, discesa). Null se mancano i dettagli. */
 export function buildDetailTable(hours: HourCondition[]): DetailRow[] | null {
   const sorted = [...hours].sort((a, b) => a.hour - b.hour);
   if (!sorted.length || sorted.some((h) => !h.params)) return null;
-  type Info = { h: HourCondition; vis: number | null; visSev: Severity | null; t: number | null; d: number | null; cr?: string; de?: string; crSev: Severity | null; deSev: Severity | null };
+  type Info = { h: HourCondition; hasPrec: boolean; prec: number | null; precSev: Severity | null; vis: number | null; visSev: Severity | null; t: number | null; d: number | null; cr?: string; de?: string; crSev: Severity | null; deSev: Severity | null };
   const infos: Info[] = sorted.map((h) => {
     const vp = h.params!.find((p) => p.id === "visibility");
     const cp = h.params!.find((p) => p.id === "carbIcing");
+    const pp = h.params!.find((p) => p.id === "precipitation");
+    const pr = pp?.raw?.[0]?.value;
     const vr = vp?.raw?.[0]?.value;
     const t = cp?.raw?.find((r) => r.label === "T")?.value;
     const d = cp?.raw?.find((r) => r.label === "dewpoint")?.value;
@@ -244,12 +270,13 @@ export function buildDetailTable(hours: HourCondition[]): DetailRow[] | null {
     const de = cp ? carbText(cp, "descent") : undefined;
     // senza testi, ripiego sulla severità del parametro (mai verde se N/D)
     return {
-      h, vis: typeof vr === "number" ? vr : null, visSev: vp ? vp.severity : null,
+      h, hasPrec: !!pp, prec: typeof pr === "number" ? pr : null, precSev: pp ? pp.severity : null,
+      vis: typeof vr === "number" ? vr : null, visSev: vp ? vp.severity : null,
       t: typeof t === "number" ? t : null, d: typeof d === "number" ? d : null, cr, de,
       crSev: cp?.severity == null ? null : carbLevelToSeverity(cr), deSev: cp?.severity == null ? null : carbLevelToSeverity(de),
     };
   });
-  const key = (i: Info) => JSON.stringify([i.visSev, i.crSev, i.deSev]);
+  const key = (i: Info) => JSON.stringify([i.hasPrec ? i.precSev : "x", i.visSev, i.crSev, i.deSev]);
   const chunks: Info[][] = [];
   for (const i of infos) {
     const last = chunks[chunks.length - 1];
@@ -265,16 +292,21 @@ export function buildDetailTable(hours: HourCondition[]): DetailRow[] | null {
     const f = c[0];
     const crT = uniq(c.map((i) => i.cr));
     const deT = uniq(c.map((i) => i.de));
-    const visibility: DetailCell = { severity: f.visSev, text: f.visSev == null || !v.length ? "N/D" : formatVisibilityKm(Math.min(...v), Math.max(...v)) };
+    const visibility: DetailCell = { severity: f.visSev, text: f.visSev == null || !v.length ? "N/D" : `${formatVisibilityKm(Math.min(...v), Math.max(...v))} km` };
+    const pm = nums(c.map((i) => i.prec));
+    const precipitation: DetailCell | null = !f.hasPrec || f.precSev === 0 ? null : {
+      severity: f.precSev,
+      text: f.precSev == null ? "N/D" : pm.length ? `${formatCompactRange(Math.min(...pm), Math.max(...pm), 1).replace(/,0(?!\d)/g, "")} mm` : "presente",
+    };
     const cruise: DetailCell = { severity: f.crSev, text: f.crSev == null ? "N/D" : crT.join("/") };
     const descent: DetailCell = { severity: f.deSev, text: f.deSev == null ? "N/D" : deT.join("/") };
-    const cells: Array<["visibility" | "cruise" | "descent", Severity | null]> = [["visibility", f.visSev], ["cruise", f.crSev], ["descent", f.deSev]];
+    const cells: Array<["precipitation" | "visibility" | "cruise" | "descent", Severity | null]> = [["precipitation", f.hasPrec ? f.precSev : 0], ["visibility", f.visSev], ["cruise", f.crSev], ["descent", f.deSev]];
     // la limitante segue la severità aggregata (con il tetto del ghiaccio), le celle restano reali
     const iceCap = WEATHER_PARAMS.find((p) => p.id === "carbIcing")?.maxSeverity ?? 3;
-    const effOf = (k: string, s: Severity | null) => (s == null ? 0 : k === "visibility" ? s : Math.min(s, iceCap));
+    const effOf = (k: string, s: Severity | null) => (s == null ? 0 : k === "cruise" || k === "descent" ? Math.min(s, iceCap) : s);
     const max = Math.max(0, ...cells.map(([k, s]) => effOf(k, s)));
     return {
-      start: c[0].h.hour, end: c[c.length - 1].h.hour + 1, visibility,
+      start: c[0].h.hour, end: c[c.length - 1].h.hour + 1, precipitation, visibility,
       temps: t.length && d.length ? `${formatCompactRange(Math.min(...t), Math.max(...t))} / ${formatCompactRange(Math.min(...d), Math.max(...d))}` : null,
       cruise, descent,
       limiting: max > 0 ? cells.filter(([k, s]) => effOf(k, s) === max).map(([k]) => k) : [],

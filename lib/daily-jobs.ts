@@ -14,7 +14,7 @@ import { buildMonthlyReportEmail } from "@/lib/monthly-report-email";
 import { getMonthlyMaintenanceShares } from "@/lib/maintenance";
 import { calculateHistoricalReports } from "@/lib/reports";
 import { carbIcingRisk, type CarbIcingPeriod } from "@/lib/carb-icing";
-import { evaluateHour, computeBestWindows, groupConditions, bestWindowsText, SEVERITY_COLORS, SEVERITY_EMOJI, SEVERITY_LABELS, sevKey, FIRST_HOUR, LAST_HOUR, type HourCondition, type BestWindows } from "@/lib/weather-windows";
+import { evaluateHour, isPrecipitationCode, computeBestWindows, groupConditions, bestWindowsText, SEVERITY_COLORS, SEVERITY_EMOJI, SEVERITY_LABELS, sevKey, FIRST_HOUR, LAST_HOUR, type HourCondition, type BestWindows } from "@/lib/weather-windows";
 import {
   fetchMetar,
   fetchTaf,
@@ -1391,7 +1391,7 @@ function visibilityCategory(visibilityM: number): string {
 }
 
 function isPrecipitationWeatherCode(code: number): boolean {
-  return (code >= 51 && code <= 82) || (code >= 85 && code <= 86) || (code >= 95 && code <= 99);
+  return isPrecipitationCode(code);
 }
 
 function calculateVfrIndex(params: {
@@ -1547,7 +1547,7 @@ export async function fetchWeekendWeather(
   dates: { friday: Date; saturday: Date; sunday: Date }
 ) {
   try {
-    const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&daily=temperature_2m_max,temperature_2m_min,precipitation_sum,precipitation_probability_max,wind_speed_10m_max,wind_gusts_10m_max,weather_code&hourly=visibility,temperature_2m,dew_point_2m&timezone=Europe%2FRome`;
+    const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&daily=temperature_2m_max,temperature_2m_min,precipitation_sum,precipitation_probability_max,wind_speed_10m_max,wind_gusts_10m_max,weather_code&hourly=visibility,temperature_2m,dew_point_2m,precipitation,precipitation_probability,weather_code&timezone=Europe%2FRome`;
     const res = await fetch(url, { cache: "no-store" });
     if (!res.ok) return null;
     const data = await res.json();
@@ -1639,6 +1639,9 @@ export async function fetchWeekendWeather(
               dewpointC: data.hourly.dew_point_2m?.[hourIdx],
               carbCruise: risk?.cruise,
               carbDescent: risk?.descent,
+              precipMm: data.hourly.precipitation?.[hourIdx],
+              precipProb: data.hourly.precipitation_probability?.[hourIdx],
+              weatherCode: data.hourly.weather_code?.[hourIdx],
             })
           );
         });

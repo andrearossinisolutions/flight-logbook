@@ -57,13 +57,12 @@ const MAX_ROWS = 6;
 /** Ore compatte "07–09" (colonna Ora e intestazione di fascia). */
 const hourRange = (start: number, end: number) => `${String(start).padStart(2, "0")}–${String(end).padStart(2, "0")}`;
 
-function Level({ label, cell, limiting }: { label?: string; cell: DetailCell; limiting: boolean }) {
+function Level({ label, cell, limiting }: { label: string; cell: DetailCell; limiting: boolean }) {
   const k = sevKey(cell.severity);
   return (
-    <div style={{ display: "flex", alignItems: "flex-start", gap: 4, minWidth: 0, width: "fit-content", maxWidth: "100%", whiteSpace: "nowrap", padding: "0 2px", fontWeight: limiting ? 700 : 400, outline: limiting ? "1px solid var(--text-muted)" : undefined, outlineOffset: -1, borderRadius: 3 }}>
-      {label && <span>{label}</span>}
+    <div style={{ display: "flex", alignItems: "flex-start", gap: 4, minWidth: 0, width: "fit-content", maxWidth: "100%", whiteSpace: "nowrap", overflowWrap: "anywhere", padding: "0 2px", fontWeight: limiting ? 700 : 400, outline: limiting ? "1px solid var(--text-muted)" : undefined, outlineOffset: -1, borderRadius: 3 }}>
       <span aria-hidden="true" style={{ width: 8, height: 8, marginTop: "0.35em", borderRadius: 2, backgroundColor: SEVERITY_COLORS[k], display: "inline-block", flex: "none" }} />
-      <span title={SEVERITY_LABELS[k]} style={{ minWidth: 0, color: cell.severity == null ? "var(--text-muted)" : undefined }}>{cell.text}</span>
+      <span title={SEVERITY_LABELS[k]} style={{ minWidth: 0, color: cell.severity == null ? "var(--text-muted)" : undefined }}>{label} {cell.text}</span>
     </div>
   );
 }
@@ -78,24 +77,23 @@ function DetailTable({ hours }: { hours: HourCondition[] }) {
   const td = { padding: "3px 4px", verticalAlign: "top" as const };
   return (
     <div style={{ overflowX: "auto" }}>
-      <table style={{ width: "100%", tableLayout: "fixed", borderCollapse: "collapse", fontSize: "0.72rem", fontVariantNumeric: "tabular-nums" }}>
+      <table style={{ width: "100%", tableLayout: multi ? "fixed" : "auto", borderCollapse: "collapse", fontSize: "0.72rem", fontVariantNumeric: "tabular-nums" }}>
         <thead>
           <tr>
             {multi && <th style={{ ...th, width: 54 }}>Ora</th>}
-            <th style={{ ...th, width: 68, whiteSpace: "nowrap" }}>Visib. (km)</th>
-            <th style={{ ...th, whiteSpace: "nowrap" }}>Temp/Dew °C</th>
+            <th style={th}>Rischi</th>
           </tr>
         </thead>
         <tbody>
           {shown.map((r) => (
             <tr key={r.start} style={{ borderTop: "1px solid var(--border)" }}>
               {multi && <td style={{ ...td, whiteSpace: "nowrap" }}>{hourRange(r.start, r.end)}</td>}
-              <td style={{ ...td, whiteSpace: "nowrap" }}><Level cell={r.visibility} limiting={r.limiting.includes("visibility")} /></td>
               <td style={{ ...td, minWidth: 0, overflowWrap: "anywhere" }}>
-                <div style={{ padding: "0 2px", whiteSpace: "nowrap", color: r.temps ? undefined : "var(--text-muted)" }}>{r.temps ?? "N/D"}</div>
-                <div style={{ padding: "0 2px", fontSize: "0.66rem", fontWeight: 400, color: "var(--text-muted)" }}>Ghiaccio carb.</div>
-                <Level label="Croc." cell={r.cruise} limiting={r.limiting.includes("cruise")} />
-                <Level label="Disc." cell={r.descent} limiting={r.limiting.includes("descent")} />
+                {r.precipitation && <Level label="Prec." cell={r.precipitation} limiting={r.limiting.includes("precipitation")} />}
+                <Level label="Visib." cell={r.visibility} limiting={r.limiting.includes("visibility")} />
+                <Level label="Ghiaccio croc." cell={r.cruise} limiting={r.limiting.includes("cruise")} />
+                <Level label="Ghiaccio disc." cell={r.descent} limiting={r.limiting.includes("descent")} />
+                <div style={{ padding: "0 2px", whiteSpace: "nowrap", color: "var(--text-muted)" }}>Temp/Dew {r.temps ? `${r.temps} °C` : "N/D"}</div>
               </td>
             </tr>
           ))}
@@ -315,7 +313,6 @@ export default function WeekendWeatherBriefing({
                     
                     <div style={{ fontSize: "0.85rem", lineHeight: 1.6, color: "var(--text-muted)", borderTop: "1px solid var(--border)", paddingTop: 12 }}>
                       <div><strong>Vento:</strong> {dayData.windSpeed} km/h (Raffiche: {dayData.windGusts} km/h)</div>
-                      <div><strong>Precipitazioni:</strong> {dayData.precipSum} mm ({dayData.precipProb}%)</div>
                       <DayConditionsBar hours={dayData.hourlyConditions as HourCondition[] | null} />
                     </div>
                   </div>
