@@ -147,8 +147,10 @@ function DayConditionsBar({ hours }: { hours: HourCondition[] | null | undefined
 }
 
 /** Cella aeroporto x giorno: titolo meteo, tre fasce colorate, indice VFR. */
-function NearbyDayCell({ day }: { day: { weatherEmoji?: string; weatherText?: string; vfrLabel?: string; vfrColor?: string; periods?: PeriodSummary[] } | null | undefined }) {
+function NearbyDayCell({ day }: { day: { weatherEmoji?: string; weatherText?: string; vfrLabel?: string; vfrColor?: string; vfrReasons?: string; periods?: PeriodSummary[] } | null | undefined }) {
   if (!day) return <span style={{ color: "var(--text-muted)" }}>N/D</span>;
+  const reasons = (day.vfrReasons || "").replace(/⚠️?/g, "").trim();
+  const showReasons = reasons && reasons !== "Nessuna criticità" ? reasons : "";
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 4, minWidth: 90 }}>
       <div style={{ fontSize: "0.75rem", lineHeight: 1.3, color: "var(--text-muted)" }}>{day.weatherEmoji} {day.weatherText}</div>
@@ -162,6 +164,9 @@ function NearbyDayCell({ day }: { day: { weatherEmoji?: string; weatherText?: st
         </div>
       )}
       <div style={{ color: day.vfrColor, fontWeight: 700 }}>{day.vfrLabel?.replace(" 🟢", "").replace(" 🟡", "").replace(" 🔴", "") || "N/D"}</div>
+      {showReasons && (
+        <div style={{ fontSize: "0.7rem", lineHeight: 1.25, fontStyle: "italic", color: day.vfrColor || "var(--text-muted)", opacity: 0.85 }}>{showReasons}</div>
+      )}
     </div>
   );
 }
