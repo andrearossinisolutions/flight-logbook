@@ -193,6 +193,13 @@ export function formatRange(lo: number, hi: number, unit: string, decimals = 0):
   return unit === "km" ? `${a}–${b}${u}` : `da ${a} a ${b}${u}`;
 }
 
+/** Intervallo compatto senza unità: "-2", "-4…-3". */
+export function formatCompactRange(lo: number, hi: number, decimals = 0): string {
+  const a = fmtNum(lo, decimals);
+  const b = fmtNum(hi, decimals);
+  return a === b ? a : `${a}…${b}`;
+}
+
 /** Basso 0, Leggero 1, Moderato 2, Serio 3, altro/mancante = null (N/D). */
 export function carbLevelToSeverity(text: string | null | undefined): Severity | null {
   switch ((text ?? "").trim().toLowerCase()) {
@@ -215,8 +222,8 @@ export type DetailRow = {
   start: number;
   end: number;
   visibility: DetailCell;
-  temp: string | null;
-  dew: string | null;
+  /** "T / Dew °C" compatto, null se mancano i dati */
+  temps: string | null;
   cruise: DetailCell;
   descent: DetailCell;
   /** colonne limitanti (severità massima > 0 della riga) */
@@ -269,8 +276,7 @@ export function buildDetailTable(hours: HourCondition[]): DetailRow[] | null {
     const max = Math.max(0, ...cells.map(([k, s]) => effOf(k, s)));
     return {
       start: c[0].h.hour, end: c[c.length - 1].h.hour + 1, visibility,
-      temp: t.length ? formatRange(Math.min(...t), Math.max(...t), "°C") : null,
-      dew: d.length ? formatRange(Math.min(...d), Math.max(...d), "°C") : null,
+      temps: t.length && d.length ? `${formatCompactRange(Math.min(...t), Math.max(...t))} / ${formatCompactRange(Math.min(...d), Math.max(...d))} °C` : null,
       cruise, descent,
       limiting: max > 0 ? cells.filter(([k, s]) => effOf(k, s) === max).map(([k]) => k) : [],
     };

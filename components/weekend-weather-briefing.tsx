@@ -54,15 +54,13 @@ function VisibilityTimeline({ periods, compact = false }: { periods: VisibilityP
 
 const MAX_ROWS = 6;
 
-function Cell({ cell, limiting }: { cell: DetailCell; limiting: boolean }) {
+function Level({ label, cell, limiting }: { label?: string; cell: DetailCell; limiting: boolean }) {
   const k = sevKey(cell.severity);
   return (
-    <td style={{ padding: "2px 4px", verticalAlign: "top", fontWeight: limiting ? 700 : 400, outline: limiting ? "1px solid var(--text-muted)" : undefined, outlineOffset: -1, borderRadius: 3 }}>
-      <span style={{ display: "inline-flex", alignItems: "baseline", gap: 4 }}>
-        <span aria-hidden="true" style={{ width: 8, height: 8, borderRadius: 2, backgroundColor: SEVERITY_COLORS[k], display: "inline-block", flex: "none" }} />
-        <span title={SEVERITY_LABELS[k]}>{cell.text}</span>
-      </span>
-    </td>
+    <div style={{ display: "flex", alignItems: "flex-start", gap: 4, minWidth: 0, width: "fit-content", maxWidth: "100%", padding: "0 2px", fontWeight: limiting ? 700 : 400, outline: limiting ? "1px solid var(--text-muted)" : undefined, outlineOffset: -1, borderRadius: 3 }}>
+      <span aria-hidden="true" style={{ width: 8, height: 8, marginTop: "0.35em", borderRadius: 2, backgroundColor: SEVERITY_COLORS[k], display: "inline-block", flex: "none" }} />
+      <span title={SEVERITY_LABELS[k]} style={{ minWidth: 0, overflowWrap: "anywhere", color: cell.severity == null ? "var(--text-muted)" : undefined }}>{label ? `${label} ` : ""}{cell.text}</span>
+    </div>
   );
 }
 
@@ -73,24 +71,25 @@ function DetailTable({ hours }: { hours: HourCondition[] }) {
   const shown = all ? rows : rows.slice(0, MAX_ROWS);
   const hh = (n: number) => String(n).padStart(2, "0");
   const th = { padding: "2px 4px", textAlign: "left" as const, fontWeight: 600, color: "var(--text-muted)", fontSize: "0.68rem" };
+  const td = { padding: "3px 4px", verticalAlign: "top" as const };
   return (
     <div style={{ overflowX: "auto" }}>
-      <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.72rem", fontVariantNumeric: "tabular-nums" }}>
+      <table style={{ width: "100%", tableLayout: "fixed", borderCollapse: "collapse", fontSize: "0.72rem", fontVariantNumeric: "tabular-nums" }}>
         <thead>
           <tr>
-            <th style={th}>Ora</th><th style={th}>Visib.</th><th style={th}>T / Dew</th><th style={th}>Crociera</th><th style={th}>Discesa</th>
+            <th style={{ ...th, width: 56 }}>Ora</th><th style={{ ...th, width: 76 }}>Visib.</th><th style={th}>Ghiaccio carb.</th>
           </tr>
         </thead>
         <tbody>
           {shown.map((r) => (
             <tr key={r.start} style={{ borderTop: "1px solid var(--border)" }}>
-              <td style={{ padding: "2px 4px", verticalAlign: "top", whiteSpace: "nowrap" }}>{hh(r.start)}–{hh(r.end)}</td>
-              <Cell cell={r.visibility} limiting={r.limiting.includes("visibility")} />
-              <td style={{ padding: "2px 4px", verticalAlign: "top" }}>
-                {r.temp == null || r.dew == null ? "N/D" : (<><div>T {r.temp}</div><div>Dew {r.dew}</div></>)}
+              <td style={{ ...td, whiteSpace: "nowrap" }}>{hh(r.start)}–{hh(r.end)}</td>
+              <td style={td}><Level cell={r.visibility} limiting={r.limiting.includes("visibility")} /></td>
+              <td style={{ ...td, minWidth: 0, overflowWrap: "anywhere" }}>
+                <div style={{ padding: "0 2px", color: r.temps ? undefined : "var(--text-muted)" }}>{r.temps ?? "N/D"}</div>
+                <Level label="Crociera" cell={r.cruise} limiting={r.limiting.includes("cruise")} />
+                <Level label="Discesa" cell={r.descent} limiting={r.limiting.includes("descent")} />
               </td>
-              <Cell cell={r.cruise} limiting={r.limiting.includes("cruise")} />
-              <Cell cell={r.descent} limiting={r.limiting.includes("descent")} />
             </tr>
           ))}
         </tbody>
