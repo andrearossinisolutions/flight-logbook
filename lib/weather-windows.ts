@@ -29,8 +29,8 @@ export const WEATHER_PARAMS: Array<{ id: string; label: string; toSeverity: (inp
       if (visibilityM == null) return { severity: null, note: "Visibilità N/D", detail: "N/D" };
       const detail = visibilityM < 1000 ? "< 1 km" : visibilityM > 10000 ? "> 10 km" : `${(Math.round(visibilityM / 100) / 10).toFixed(1)} km`;
       const raw = [{ label: "", value: visibilityM / 1000, unit: "km", decimals: 1 }];
-      if (visibilityM < 2500) return { severity: 3, note: "Visibilità sconsigliata (< 2,5 km)", detail, raw };
-      if (visibilityM <= 5000) return { severity: 1, note: "Visibilità marginale (2,5–5 km)", detail, raw };
+      if (visibilityM < 2500) return { severity: 3, note: "Visibilità < 2,5 km", detail, raw };
+      if (visibilityM <= 5000) return { severity: 1, note: "Visibilità 2,5–5 km", detail, raw };
       return { severity: 0, note: "", detail, raw };
     },
   },
