@@ -14,7 +14,7 @@ import { buildMonthlyReportEmail } from "@/lib/monthly-report-email";
 import { getMonthlyMaintenanceShares } from "@/lib/maintenance";
 import { calculateHistoricalReports } from "@/lib/reports";
 import { carbIcingRisk, type CarbIcingPeriod } from "@/lib/carb-icing";
-import { evaluateHour, computeDayIndex, computeBestWindows, summarizeDaytimeWeather, weatherCodeToText, type DaytimeHour, groupConditions, bestWindowsText, SEVERITY_COLORS, SEVERITY_EMOJI, SEVERITY_LABELS, sevKey, FIRST_HOUR, LAST_HOUR, type HourCondition, type BestWindows } from "@/lib/weather-windows";
+import { evaluateHour, computeDayIndex, computeBestWindows, summarizePeriods, summarizeDaytimeWeather, weatherCodeToText, type DaytimeHour, groupConditions, bestWindowsText, SEVERITY_COLORS, SEVERITY_EMOJI, SEVERITY_LABELS, sevKey, FIRST_HOUR, LAST_HOUR, type HourCondition, type BestWindows } from "@/lib/weather-windows";
 import {
   fetchMetar,
   fetchTaf,
@@ -1367,13 +1367,6 @@ export function getWeekendDates(referenceDate: Date) {
   return { friday, saturday, sunday };
 }
 
-function visibilityCategory(visibilityM: number): string {
-  if (visibilityM < 2500) return "Sconsigliato";
-  if (visibilityM <= 5000) return "Marginale";
-  if (visibilityM <= 10000) return "Buona";
-  return "Ottima";
-}
-
 export async function fetchWeekendWeather(
   lat: number,
   lon: number,
@@ -1415,28 +1408,6 @@ export async function fetchWeekendWeather(
         const visibilityMinM = daytimeVisibility.length > 0
           ? Math.min(...daytimeVisibility.map(({ visibility }: { visibility: number }) => visibility))
           : null;
-        const visibilityPeriods = daytimeVisibility.reduce<Array<{ category: string; start: string; end: string; sum: number; count: number; lastHourIndex: number }>>((periods, hour) => {
-          const category = visibilityCategory(hour.visibility);
-          const time = hour.time.slice(11, 16);
-          const lastPeriod = periods[periods.length - 1];
-
-          if (lastPeriod?.category === category && hour.hourIndex === lastPeriod.lastHourIndex + 1) {
-            lastPeriod.end = time;
-            lastPeriod.sum += hour.visibility;
-            lastPeriod.count += 1;
-            lastPeriod.lastHourIndex = hour.hourIndex;
-          } else {
-            periods.push({ category, start: time, end: time, sum: hour.visibility, count: 1, lastHourIndex: hour.hourIndex });
-          }
-          return periods;
-        }, []);
-        const visibilityTimeline = visibilityPeriods.map(({ category, start, end, sum, count }) => ({
-          category,
-          start,
-          end,
-          averageVisibilityM: Math.round(sum / count),
-        }));
-
         // Timeline del rischio ghiaccio carburatore nelle ore 07-19: ore consecutive con lo stesso livello; dati mancanti = N/D.
         const carbIcingTimeline = (data.hourly?.time ?? []).reduce(
           (periods: Array<CarbIcingPeriod & { lastHourIndex: number }>, time: string, hourIdx: number) => {
@@ -1512,7 +1483,6 @@ export async function fetchWeekendWeather(
           windSpeed: Math.round(windSpeed),
           windGusts: Math.round(windGusts),
           visibilityMinM,
-          visibilityTimeline,
           weatherText,
           weatherEmoji,
           vfrLabel: vfr.label,
@@ -1521,6 +1491,7 @@ export async function fetchWeekendWeather(
           carbIcingTimeline,
           hourlyConditions,
           bestWindows,
+          periods: summarizePeriods(hourlyConditions),
         };
       }
     }

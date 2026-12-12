@@ -179,6 +179,26 @@ export function computeBestWindows(hours: HourCondition[]): BestWindows {
   return { severity: minSev, windows: toWindows(runsAt(minSev)) };
 }
 
+/** Tre fasce di uguale ampiezza che coprono FIRST_HOUR..LAST_HOUR+1 (`to` esclusivo): 07–11, 11–15, 15–19. */
+const PERIOD_COUNT = 3;
+const PERIOD_SIZE = (LAST_HOUR + 1 - FIRST_HOUR) / PERIOD_COUNT;
+const pad2 = (n: number) => String(n).padStart(2, "0");
+export const PERIODS = Array.from({ length: PERIOD_COUNT }, (_, i) => {
+  const from = FIRST_HOUR + i * PERIOD_SIZE;
+  const to = from + PERIOD_SIZE;
+  return { label: `${pad2(from)}–${pad2(to)}`, from, to };
+});
+export type PeriodSummary = { label: string; severity: Severity | null };
+
+/** Severità per fascia: massimo delle severità effettive (già con i tetti) delle ore note; nessuna ora nota = null (N/D). */
+export function summarizePeriods(hours: HourCondition[] | null | undefined): PeriodSummary[] {
+  if (!hours) return [];
+  return PERIODS.map((p) => {
+    const known = hours.filter((h) => h.hour >= p.from && h.hour < p.to && h.severity != null).map((h) => h.severity as number);
+    return { label: p.label, severity: known.length ? (Math.max(...known) as Severity) : null };
+  });
+}
+
 /** Raggruppa le ore contigue con stessa severità e stessi motivi (per i motivi sotto la barra). */
 export function groupConditions(hours: HourCondition[]) {
   const groups: Array<{ severity: Severity | null; start: string; end: string; reasons: string[] }> = [];

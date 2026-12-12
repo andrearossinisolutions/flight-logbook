@@ -1,56 +1,8 @@
 "use client";
 
-import { buildDetailTable, type DetailCell, groupConditions, SEVERITY_COLORS, SEVERITY_EMOJI, SEVERITY_LABELS, sevKey, type HourCondition } from "@/lib/weather-windows";
+import { buildDetailTable, type DetailCell, groupConditions, PERIODS, SEVERITY_COLORS, SEVERITY_EMOJI, SEVERITY_LABELS, sevKey, type HourCondition, type PeriodSummary } from "@/lib/weather-windows";
 import { useEffect, useState } from "react";
 import { getWeekendWeatherAction } from "@/app/briefing/actions";
-
-type VisibilityPeriod = { category: string; start: string; end: string; averageVisibilityM: number };
-
-function visibilityMarker(category: string): string {
-  if (category === "Sconsigliato") return "🔴";
-  if (category === "Marginale") return "🟡";
-  return "🟢";
-}
-
-function formatVisibility(value: number | null | undefined): string {
-  if (value == null) return "N/D";
-  if (value < 1000) return "< 1 km";
-  if (value > 10000) return "> 10 km";
-  return `${(Math.round(value / 100) / 10).toFixed(1)} km`;
-}
-
-function VisibilityTimeline({ periods, compact = false }: { periods: VisibilityPeriod[] | null; compact?: boolean }) {
-  if (!periods?.length) return null;
-
-  if (compact && periods.length === 1) {
-    const [{ category, averageVisibilityM }] = periods;
-    return (
-      <div title={`${category}: media ${formatVisibility(averageVisibilityM)}`} aria-label={`${category}, media ${formatVisibility(averageVisibilityM)}`}>
-        {visibilityMarker(category)} {formatVisibility(averageVisibilityM)}
-      </div>
-    );
-  }
-
-  return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 1, fontSize: compact ? "0.7rem" : "0.78rem", lineHeight: 1.4 }}>
-      {periods.map(({ category, start, end, averageVisibilityM }) => {
-        const range = start === end ? start : `${start}–${end}`;
-        return (
-          <div
-            key={`${category}-${start}-${end}`}
-            title={`${category}: ${range} · media ${formatVisibility(averageVisibilityM)}`}
-            aria-label={`${category}, ${range}, media ${formatVisibility(averageVisibilityM)}`}
-            style={{ display: "grid", gridTemplateColumns: "18px minmax(0, 1fr) max-content", alignItems: "center", columnGap: 6, width: "100%", fontVariantNumeric: "tabular-nums" }}
-          >
-            <span>{visibilityMarker(category)}</span>
-            <span>{range}</span>
-            <span style={{ textAlign: "right", whiteSpace: "nowrap" }}>{formatVisibility(averageVisibilityM)}</span>
-          </div>
-        );
-      })}
-    </div>
-  );
-}
 
 const MAX_ROWS = 6;
 
@@ -190,6 +142,26 @@ function DayConditionsBar({ hours }: { hours: HourCondition[] | null | undefined
         {open ? "Nascondi dettaglio" : "Mostra dettaglio per fascia"}
       </button>
       {open && <ConditionsDetail hours={hours} selected={selected} />}
+    </div>
+  );
+}
+
+/** Cella aeroporto x giorno: titolo meteo, tre fasce colorate, indice VFR. */
+function NearbyDayCell({ day }: { day: { weatherEmoji?: string; weatherText?: string; vfrLabel?: string; vfrColor?: string; periods?: PeriodSummary[] } | null | undefined }) {
+  if (!day) return <span style={{ color: "var(--text-muted)" }}>N/D</span>;
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 4, minWidth: 90 }}>
+      <div style={{ fontSize: "0.75rem", lineHeight: 1.3, color: "var(--text-muted)" }}>{day.weatherEmoji} {day.weatherText}</div>
+      {day.periods && day.periods.length > 0 && (
+        <div style={{ display: "flex", gap: 2 }}>
+          {day.periods.map((p) => {
+            const k = sevKey(p.severity);
+            const label = `${p.label} · ${SEVERITY_LABELS[k]}`;
+            return <span key={p.label} title={label} aria-label={label} role="img" style={{ flex: "1 1 0", minWidth: 0, height: 11, borderRadius: 2, backgroundColor: SEVERITY_COLORS[k] }} />;
+          })}
+        </div>
+      )}
+      <div style={{ color: day.vfrColor, fontWeight: 700 }}>{day.vfrLabel?.replace(" 🟢", "").replace(" 🟡", "").replace(" 🔴", "") || "N/D"}</div>
     </div>
   );
 }
@@ -355,22 +327,24 @@ export default function WeekendWeatherBriefing({
                         <td style={{ padding: "12px", fontWeight: 700 }}>
                           {apt.icao} <span style={{ fontWeight: 400, fontSize: "0.8rem", color: "var(--text-muted)" }}>({apt.distanceKm} km)</span>
                         </td>
-                        <td style={{ padding: "12px", color: apt.weather.friday?.vfrColor, fontWeight: 700 }}>
-                          <div>{apt.weather.friday?.weatherEmoji} {apt.weather.friday?.vfrLabel.replace(" 🟢", "").replace(" 🟡", "").replace(" 🔴", "") || "N/D"}</div>
-                          {apt.weather.friday?.visibilityTimeline && <div style={{ marginTop: 4, color: "var(--text-muted)", fontWeight: 400 }}><VisibilityTimeline periods={apt.weather.friday.visibilityTimeline} compact /></div>}
-                        </td>
-                        <td style={{ padding: "12px", color: apt.weather.saturday?.vfrColor, fontWeight: 700 }}>
-                          <div>{apt.weather.saturday?.weatherEmoji} {apt.weather.saturday?.vfrLabel.replace(" 🟢", "").replace(" 🟡", "").replace(" 🔴", "") || "N/D"}</div>
-                          {apt.weather.saturday?.visibilityTimeline && <div style={{ marginTop: 4, color: "var(--text-muted)", fontWeight: 400 }}><VisibilityTimeline periods={apt.weather.saturday.visibilityTimeline} compact /></div>}
-                        </td>
-                        <td style={{ padding: "12px", color: apt.weather.sunday?.vfrColor, fontWeight: 700 }}>
-                          <div>{apt.weather.sunday?.weatherEmoji} {apt.weather.sunday?.vfrLabel.replace(" 🟢", "").replace(" 🟡", "").replace(" 🔴", "") || "N/D"}</div>
-                          {apt.weather.sunday?.visibilityTimeline && <div style={{ marginTop: 4, color: "var(--text-muted)", fontWeight: 400 }}><VisibilityTimeline periods={apt.weather.sunday.visibilityTimeline} compact /></div>}
-                        </td>
+                        {(["friday", "saturday", "sunday"] as const).map((d) => (
+                          <td key={d} style={{ padding: "12px", verticalAlign: "top" }}>
+                            <NearbyDayCell day={apt.weather[d]} />
+                          </td>
+                        ))}
                       </tr>
                     ))}
                   </tbody>
                 </table>
+              </div>
+              <div style={{ display: "flex", flexWrap: "wrap", gap: "2px 10px", fontSize: "0.68rem", marginTop: 8 }}>
+                <span>Fasce: {PERIODS.map((p) => p.label).join(" · ")}</span>
+                {["0", "1", "2", "3", "nd"].map((k) => (
+                  <span key={k} style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+                    <span style={{ width: 9, height: 9, borderRadius: 2, backgroundColor: SEVERITY_COLORS[k], display: "inline-block" }} />
+                    {SEVERITY_LABELS[k]}
+                  </span>
+                ))}
               </div>
             </div>
           )}
