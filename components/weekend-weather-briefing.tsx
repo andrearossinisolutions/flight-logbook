@@ -1,6 +1,6 @@
 "use client";
 
-import { bestWindowsText, buildDetailTable, type DetailCell, groupConditions, SEVERITY_COLORS, SEVERITY_EMOJI, SEVERITY_LABELS, sevKey, type BestWindows, type HourCondition } from "@/lib/weather-windows";
+import { buildDetailTable, type DetailCell, groupConditions, SEVERITY_COLORS, SEVERITY_EMOJI, SEVERITY_LABELS, sevKey, type HourCondition } from "@/lib/weather-windows";
 import { useEffect, useState } from "react";
 import { getWeekendWeatherAction } from "@/app/briefing/actions";
 
@@ -129,7 +129,7 @@ function ConditionsDetail({ hours, selected }: { hours: HourCondition[]; selecte
   );
 }
 
-function DayConditionsBar({ hours, best }: { hours: HourCondition[] | null | undefined; best: BestWindows | null | undefined }) {
+function DayConditionsBar({ hours }: { hours: HourCondition[] | null | undefined }) {
   const [open, setOpen] = useState(false);
   const [selected, setSelected] = useState<number | null>(null);
   if (!hours?.length) {
@@ -140,8 +140,8 @@ function DayConditionsBar({ hours, best }: { hours: HourCondition[] | null | und
   const total = hours.length;
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 4, marginTop: 6 }}>
-      <div><strong>Migliori:</strong> {bestWindowsText(best)}</div>
-      <div role="group" aria-label={`Condizioni orarie dalle 07 alle 19. Migliori: ${bestWindowsText(best)}`} style={{ display: "flex", gap: 1, width: "100%" }}>
+      <div style={{ fontSize: "0.72rem", fontWeight: 600, color: "var(--text-muted)" }}>Rischi nella giornata</div>
+      <div role="group" aria-label={`Rischi nella giornata, condizioni orarie dalle 07 alle 19`} style={{ display: "flex", gap: 1, width: "100%" }}>
         {hours.map((h) => {
           const k = sevKey(h.severity);
           const label = `${String(h.hour).padStart(2, "0")}:00 · ${SEVERITY_LABELS[k]}${h.reasons.length ? ` · ${h.reasons.join(", ")}` : ""}`;
@@ -311,7 +311,7 @@ export default function WeekendWeatherBriefing({
                     <div style={{ fontSize: "0.85rem", lineHeight: 1.6, color: "var(--text-muted)", borderTop: "1px solid var(--border)", paddingTop: 12 }}>
                       <div><strong>Vento:</strong> {dayData.windSpeed} km/h (Raffiche: {dayData.windGusts} km/h)</div>
                       <div><strong>Precipitazioni:</strong> {dayData.precipSum} mm ({dayData.precipProb}%)</div>
-                      <DayConditionsBar hours={dayData.hourlyConditions as HourCondition[] | null} best={dayData.bestWindows as BestWindows | null} />
+                      <DayConditionsBar hours={dayData.hourlyConditions as HourCondition[] | null} />
                     </div>
                   </div>
 
