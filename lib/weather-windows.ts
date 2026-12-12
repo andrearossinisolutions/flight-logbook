@@ -184,13 +184,12 @@ const fmtNum = (v: number, d: number) => {
   return /^-0(,0+)?$/.test(t) ? t.slice(1) : t;
 };
 
-/** Intervallo leggibile: "-4 °C", "da -4 a -1 °C", "2,1–3,4 km". Mai "-0" né "-4--1". */
-export function formatRange(lo: number, hi: number, unit: string, decimals = 0): string {
-  const a = fmtNum(lo, decimals);
-  const b = fmtNum(hi, decimals);
-  const u = unit ? ` ${unit}` : "";
-  if (a === b) return `${a}${u}`;
-  return unit === "km" ? `${a}–${b}${u}` : `da ${a} a ${b}${u}`;
+/** Visibilità in km senza unità: fino a 5 km un decimale, oltre l'intero; ogni estremo segue la regola del proprio valore ("4,2–7"). */
+export function formatVisibilityKm(lo: number, hi: number): string {
+  const f = (v: number) => (v > 5 ? fmtNum(v, 0) : fmtNum(v, 1));
+  const a = f(lo);
+  const b = f(hi);
+  return a === b ? a : `${a}–${b}`;
 }
 
 /** Intervallo compatto senza unità: "-2", "-4…-3". */
@@ -222,7 +221,7 @@ export type DetailRow = {
   start: number;
   end: number;
   visibility: DetailCell;
-  /** "T / Dew °C" compatto, null se mancano i dati */
+  /** "T / Dew" compatto, senza unità (°C è nell'intestazione), null se mancano i dati */
   temps: string | null;
   cruise: DetailCell;
   descent: DetailCell;
@@ -266,7 +265,7 @@ export function buildDetailTable(hours: HourCondition[]): DetailRow[] | null {
     const f = c[0];
     const crT = uniq(c.map((i) => i.cr));
     const deT = uniq(c.map((i) => i.de));
-    const visibility: DetailCell = { severity: f.visSev, text: f.visSev == null || !v.length ? "N/D" : formatRange(Math.min(...v), Math.max(...v), "km", 1) };
+    const visibility: DetailCell = { severity: f.visSev, text: f.visSev == null || !v.length ? "N/D" : formatVisibilityKm(Math.min(...v), Math.max(...v)) };
     const cruise: DetailCell = { severity: f.crSev, text: f.crSev == null ? "N/D" : crT.join("/") };
     const descent: DetailCell = { severity: f.deSev, text: f.deSev == null ? "N/D" : deT.join("/") };
     const cells: Array<["visibility" | "cruise" | "descent", Severity | null]> = [["visibility", f.visSev], ["cruise", f.crSev], ["descent", f.deSev]];
@@ -276,7 +275,7 @@ export function buildDetailTable(hours: HourCondition[]): DetailRow[] | null {
     const max = Math.max(0, ...cells.map(([k, s]) => effOf(k, s)));
     return {
       start: c[0].h.hour, end: c[c.length - 1].h.hour + 1, visibility,
-      temps: t.length && d.length ? `${formatCompactRange(Math.min(...t), Math.max(...t))} / ${formatCompactRange(Math.min(...d), Math.max(...d))} °C` : null,
+      temps: t.length && d.length ? `${formatCompactRange(Math.min(...t), Math.max(...t))} / ${formatCompactRange(Math.min(...d), Math.max(...d))}` : null,
       cruise, descent,
       limiting: max > 0 ? cells.filter(([k, s]) => effOf(k, s) === max).map(([k]) => k) : [],
     };

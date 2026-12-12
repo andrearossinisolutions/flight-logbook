@@ -57,9 +57,10 @@ const MAX_ROWS = 6;
 function Level({ label, cell, limiting }: { label?: string; cell: DetailCell; limiting: boolean }) {
   const k = sevKey(cell.severity);
   return (
-    <div style={{ display: "flex", alignItems: "flex-start", gap: 4, minWidth: 0, width: "fit-content", maxWidth: "100%", padding: "0 2px", fontWeight: limiting ? 700 : 400, outline: limiting ? "1px solid var(--text-muted)" : undefined, outlineOffset: -1, borderRadius: 3 }}>
+    <div style={{ display: "flex", alignItems: "flex-start", gap: 4, minWidth: 0, width: "fit-content", maxWidth: "100%", whiteSpace: "nowrap", padding: "0 2px", fontWeight: limiting ? 700 : 400, outline: limiting ? "1px solid var(--text-muted)" : undefined, outlineOffset: -1, borderRadius: 3 }}>
+      {label && <span>{label}</span>}
       <span aria-hidden="true" style={{ width: 8, height: 8, marginTop: "0.35em", borderRadius: 2, backgroundColor: SEVERITY_COLORS[k], display: "inline-block", flex: "none" }} />
-      <span title={SEVERITY_LABELS[k]} style={{ minWidth: 0, overflowWrap: "anywhere", color: cell.severity == null ? "var(--text-muted)" : undefined }}>{label ? `${label} ` : ""}{cell.text}</span>
+      <span title={SEVERITY_LABELS[k]} style={{ minWidth: 0, color: cell.severity == null ? "var(--text-muted)" : undefined }}>{cell.text}</span>
     </div>
   );
 }
@@ -68,6 +69,7 @@ function DetailTable({ hours }: { hours: HourCondition[] }) {
   const [all, setAll] = useState(false);
   const rows = buildDetailTable(hours);
   if (!rows) return <div>Dettaglio non disponibile per questi dati</div>;
+  const multi = rows.length > 1;
   const shown = all ? rows : rows.slice(0, MAX_ROWS);
   const hh = (n: number) => String(n).padStart(2, "0");
   const th = { padding: "2px 4px", textAlign: "left" as const, fontWeight: 600, color: "var(--text-muted)", fontSize: "0.68rem" };
@@ -77,18 +79,20 @@ function DetailTable({ hours }: { hours: HourCondition[] }) {
       <table style={{ width: "100%", tableLayout: "fixed", borderCollapse: "collapse", fontSize: "0.72rem", fontVariantNumeric: "tabular-nums" }}>
         <thead>
           <tr>
-            <th style={{ ...th, width: 56 }}>Ora</th><th style={{ ...th, width: 76 }}>Visib.</th><th style={th}>Ghiaccio carb.</th>
+            {multi && <th style={{ ...th, width: 54 }}>Ora</th>}
+            <th style={{ ...th, width: 68, whiteSpace: "nowrap" }}>Visib. (km)</th>
+            <th style={{ ...th, whiteSpace: "nowrap" }}>Temp/Dew °C · Ghiaccio carb.</th>
           </tr>
         </thead>
         <tbody>
           {shown.map((r) => (
             <tr key={r.start} style={{ borderTop: "1px solid var(--border)" }}>
-              <td style={{ ...td, whiteSpace: "nowrap" }}>{hh(r.start)}–{hh(r.end)}</td>
-              <td style={td}><Level cell={r.visibility} limiting={r.limiting.includes("visibility")} /></td>
+              {multi && <td style={{ ...td, whiteSpace: "nowrap" }}>{hh(r.start)}–{hh(r.end)}</td>}
+              <td style={{ ...td, whiteSpace: "nowrap" }}><Level cell={r.visibility} limiting={r.limiting.includes("visibility")} /></td>
               <td style={{ ...td, minWidth: 0, overflowWrap: "anywhere" }}>
-                <div style={{ padding: "0 2px", color: r.temps ? undefined : "var(--text-muted)" }}>{r.temps ?? "N/D"}</div>
-                <Level label="Crociera" cell={r.cruise} limiting={r.limiting.includes("cruise")} />
-                <Level label="Discesa" cell={r.descent} limiting={r.limiting.includes("descent")} />
+                <div style={{ padding: "0 2px", whiteSpace: "nowrap", color: r.temps ? undefined : "var(--text-muted)" }}>{r.temps ?? "N/D"}</div>
+                <Level label="Croc." cell={r.cruise} limiting={r.limiting.includes("cruise")} />
+                <Level label="Disc." cell={r.descent} limiting={r.limiting.includes("descent")} />
               </td>
             </tr>
           ))}
@@ -113,7 +117,7 @@ function ConditionsDetail({ hours, selected }: { hours: HourCondition[]; selecte
         const hs = hours.filter((h) => h.hour >= start && h.hour < end);
         const active = selected != null && selected >= start && selected < end;
         return (
-          <div key={`${g.start}-${g.end}`} style={{ padding: "4px 6px", borderRadius: 4, border: `1px solid ${active ? "var(--text-muted)" : "transparent"}`, backgroundColor: active ? "rgba(128,128,128,0.12)" : undefined }}>
+          <div key={`${g.start}-${g.end}`} style={{ padding: "4px 2px", borderRadius: 4, border: `1px solid ${active ? "var(--text-muted)" : "transparent"}`, backgroundColor: active ? "rgba(128,128,128,0.12)" : undefined }}>
             <div style={{ fontWeight: 600, marginBottom: 2 }}>
               {SEVERITY_EMOJI[sevKey(g.severity)]} {g.start}–{g.end}: {g.reasons.join(", ") || SEVERITY_LABELS[sevKey(g.severity)]}
             </div>
