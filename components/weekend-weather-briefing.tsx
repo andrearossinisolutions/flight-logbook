@@ -163,9 +163,9 @@ function NearbyDayCell({ day }: { day: { weatherEmoji?: string; weatherText?: st
           })}
         </div>
       )}
-      <div style={{ color: day.vfrColor, fontWeight: 700, overflowWrap: "break-word" }}>{day.vfrLabel?.replace(" 🟢", "").replace(" 🟡", "").replace(" 🔴", "") || "N/D"}</div>
+      <div style={{ color: day.vfrColor, fontWeight: 700, overflowWrap: "break-word" }}>{day.vfrLabel || "N/D"}</div>
       {showReasons && (
-        <div style={{ fontSize: "0.7rem", lineHeight: 1.25, fontStyle: "italic", color: day.vfrColor || "var(--text-muted)", opacity: 0.85, whiteSpace: "normal", overflowWrap: "break-word", wordBreak: "normal" }}>{showReasons}</div>
+        <div style={{ fontSize: "0.7rem", lineHeight: 1.25, fontStyle: "italic", color: day.vfrColor || "var(--text-muted)", opacity: 0.85, whiteSpace: "normal", overflowWrap: "break-word", wordBreak: "normal" }}>⚠️ {showReasons}</div>
       )}
     </div>
   );
