@@ -580,14 +580,15 @@ export const PLACE_TO_METAR: Record<string, string> = {
   liqma: "LIRP", // Marina di Campo Elba
 };
 
-export async function getCoordinatesFromName(name: string): Promise<{ lat: number; lon: number; displayName?: string } | null> {
+export async function getCoordinatesFromName(name: string, timeoutMs?: number): Promise<{ lat: number; lon: number; displayName?: string } | null> {
   try {
     const query = encodeURIComponent(`${name}, Italia`);
     const res = await fetch(`https://nominatim.openstreetmap.org/search?q=${query}&format=json&limit=1`, {
       headers: {
         "User-Agent": "FlightLogbookApp/1.0 (contact: andrea.rossini.solutions@gmail.com)"
       },
-      next: { revalidate: 86400 } // Cache results for 24 hours
+      next: { revalidate: 86400 }, // Cache results for 24 hours
+      ...(timeoutMs ? { signal: AbortSignal.timeout(timeoutMs) } : {}),
     });
     
     if (!res.ok) return null;
@@ -603,6 +604,29 @@ export async function getCoordinatesFromName(name: string): Promise<{ lat: numbe
     return null;
   } catch (err) {
     console.warn("Avviso geocodifica Nominatim:", name, err);
+    return null;
+  }
+}
+
+/** Nome del centro abitato (village/town/city/hamlet) più vicino a una coordinata. Mai via o numero civico. */
+export async function reverseGeocode(lat: number, lon: number): Promise<string | null> {
+  try {
+    if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
+    const la = lat.toFixed(3);
+    const lo = lon.toFixed(3);
+    const res = await fetch(`https://nominatim.openstreetmap.org/reverse?lat=${la}&lon=${lo}&zoom=12&format=json`, {
+      headers: {
+        "User-Agent": "FlightLogbookApp/1.0 (contact: andrea.rossini.solutions@gmail.com)"
+      },
+      next: { revalidate: 86400 },
+      signal: AbortSignal.timeout(3000),
+    });
+    if (!res.ok) return null;
+    const data = await res.json();
+    const a = data?.address;
+    const name = a?.village || a?.town || a?.city || a?.hamlet;
+    return typeof name === "string" && name.trim() ? name.trim().slice(0, 60).toUpperCase() : null;
+  } catch {
     return null;
   }
 }

@@ -1091,6 +1091,7 @@ export default function FlightForm({
                 files={gpxPreviewFiles}
                 dep={takeoffPlace.trim() || undefined}
                 arr={arrivalPlace.trim() || undefined}
+                stops={tappe.map((t) => t.trim()).filter(Boolean)}
                 flightDate={date || null}
                 onConfirm={confirmGpxPreview}
                 onCancel={cancelGpxPreview}
@@ -1103,6 +1104,7 @@ export default function FlightForm({
                 files={viewGpx}
                 dep={takeoffPlace.trim() || undefined}
                 arr={arrivalPlace.trim() || undefined}
+                stops={tappe.map((t) => t.trim()).filter(Boolean)}
                 flightDate={date || null}
                 onConfirm={() => {}}
                 onCancel={() => setViewGpx(null)}

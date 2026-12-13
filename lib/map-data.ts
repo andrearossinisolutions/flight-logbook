@@ -1,5 +1,7 @@
 import { prisma } from "@/lib/prisma";
 import { resolveCoords } from "@/lib/place-coords";
+import { ITALIAN_AIRPORTS } from "@/lib/weather";
+import { nameForCoord, type PlaceCandidate } from "@/lib/gpx-place-label";
 import { parseGpxTrackPoints, downsamplePoints, buildGpxDetailsFromPoints, resolveTrackDirection } from "@/lib/gpx";
 import type { MapPoint, MapRoute, MapGpxTrack } from "@/components/flight-map-inner";
 
@@ -191,8 +193,7 @@ export async function buildMapData(userId: string, options: MapDataOptions) {
 
       // Ogni file è una traccia a sé: unirli in un'unica linea collegherebbe con un
       // segmento dritto la fine di un file all'inizio del successivo.
-      const showEndpoints = includeGpxDetails && !!dep && !!arr;
-      const dateStr = showEndpoints
+      const dateStr = includeGpxDetails
         ? new Intl.DateTimeFormat("it-IT", {
             timeZone: "Europe/Rome",
             day: "2-digit",
@@ -202,6 +203,21 @@ export async function buildMapData(userId: string, options: MapDataOptions) {
         : "";
       const depCoords = coordsMap.get(dep);
       const arrCoords = coordsMap.get(arr);
+      // Candidati interni (nessuna rete): luoghi del volo con priorità, poi gli altri luoghi
+      // già mostrati sulla mappa, le custom location e gli aeroporti italiani.
+      const flightKeys = new Set(pathPlaces);
+      const candidates: PlaceCandidate[] = [];
+      if (includeGpxDetails) {
+        points.forEach((p) => {
+          candidates.push({ name: p.name, lat: p.lat, lon: p.lon, source: flightKeys.has(p.name.toUpperCase()) ? "flight" : "known" });
+        });
+        customLocations.forEach((c) => {
+          if (!coordsMap.has(c.name.toUpperCase())) candidates.push({ name: c.name, lat: c.lat, lon: c.lon, source: "known" });
+        });
+        Object.values(ITALIAN_AIRPORTS).forEach((a) => {
+          candidates.push({ name: a.name.toUpperCase(), lat: a.lat, lon: a.lon, source: "known" });
+        });
+      }
       let drawn = false;
       for (const pts of filesWithPoints) {
         if (pts.length < 2) continue;
@@ -209,14 +225,18 @@ export async function buildMapData(userId: string, options: MapDataOptions) {
           // Distanza cumulata sui punti completi, poi campionamento degli indici
           // (path e details restano allineati e la distanza totale non si accorcia).
           const built = buildGpxDetailsFromPoints(pts)!;
-          // Tracce di ritorno: se inizio e fine della traccia sono più vicini a
-          // arrivo e partenza che a partenza e arrivo, i nomi vanno invertiti.
-          let trackDep = showEndpoints ? dep : null;
-          let trackArr = showEndpoints ? arr : null;
-          if (trackDep && trackArr && resolveTrackDirection(pts[0], pts[pts.length - 1], depCoords, arrCoords) === "reversed") {
-            [trackDep, trackArr] = [trackArr, trackDep];
+          // Etichetta dai punti reali del file (primo e ultimo), non dal volo intero.
+          const first = pts[0];
+          const last = pts[pts.length - 1];
+          let trackDep = nameForCoord(first.lat, first.lon, candidates);
+          let trackArr = nameForCoord(last.lat, last.lon, candidates);
+          if ((!trackDep || !trackArr) && dep && arr) {
+            // Ripiego: verso della traccia rispetto a partenza e destinazione del volo.
+            const reversed = resolveTrackDirection(first, last, depCoords, arrCoords) === "reversed";
+            if (!trackDep) trackDep = reversed ? arr : dep;
+            if (!trackArr) trackArr = reversed ? dep : arr;
           }
-          const trackLabel = trackDep && trackArr ? `${dateStr} · ${trackDep} → ${trackArr}` : null;
+          const trackLabel = trackDep && trackArr ? `${dateStr} · ${trackDep} → ${trackArr}` : dateStr ? dateStr : null;
           gpxTracks.push({
             path: built.path,
             details: built.details,

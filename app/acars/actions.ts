@@ -17,6 +17,8 @@ import { MAX_TECHNICAL_LITERS, aircraftLimit, realBurnLiters, resolveFuelPriceSn
 import { computeCompanyCosts, isFuelExpenseEligible, validateFuelLimits } from "@/lib/flight-costs";
 import { saveGpxFiles } from "@/lib/flight-gpx";
 import { resolveCoords } from "@/lib/place-coords";
+import { ITALIAN_AIRPORTS, reverseGeocode } from "@/lib/weather";
+import { nameForCoord, formatCoordLabel, type PlaceCandidate } from "@/lib/gpx-place-label";
 import { canAccessFlightMovement } from "@/lib/flight-access";
 import { createRefuelFromFormData } from "@/lib/refuel";
 import { getOnboardStatus, getHangarStatus } from "@/lib/fuel-onboard";
@@ -515,6 +517,81 @@ export async function getPlaceCoords(
     })
   );
   return out;
+}
+
+const flightPlaceCache = new Map<string, { lat: number; lon: number } | null>();
+async function resolveFlightPlace(
+  name: string,
+  customLocations: Array<{ name: string; lat: number; lon: number }>,
+): Promise<{ lat: number; lon: number } | null> {
+  const key = name.trim().toUpperCase();
+  const custom = customLocations.find((l) => l.name === key);
+  if (custom || ITALIAN_AIRPORTS[key]) return resolveCoords(key, customLocations);
+  if (flightPlaceCache.has(key)) return flightPlaceCache.get(key)!;
+  try {
+    const c = await resolveCoords(key, customLocations, 3000);
+    if (flightPlaceCache.size > 500) flightPlaceCache.clear();
+    if (c) flightPlaceCache.set(key, c); // gli insuccessi non si memorizzano (potrebbero essere timeout)
+    return c;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Nomi di primo e ultimo punto di ogni traccia (anteprima GPX). Cascata: luoghi del volo (partenza,
+ * tappe, destinazione) entro 5 km, altri luoghi noti dell'utente e aeroporti, reverse geocoding,
+ * coordinate abbreviate. Per ogni traccia [nome primo punto, nome ultimo punto]. Richiede sessione.
+ */
+export async function getTrackEndpointNames(input: {
+  tracks: { first: { lat: number; lon: number }; last: { lat: number; lon: number } }[];
+  /** Luoghi del volo corrente (partenza, tappe, destinazione) come scritti nel form. */
+  flightPlaces?: string[];
+  /** In alternativa (ACARS): i luoghi si leggono dal volo, solo se del proprietario. */
+  movementId?: string;
+}): Promise<[string, string][]> {
+  const session = await getSessionFromCookie();
+  if (!session) return [];
+  const num = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v) && Math.abs(v) <= 180;
+  const tracks = (Array.isArray(input?.tracks) ? input.tracks : []).slice(0, 10).map((t) =>
+    t && num(t.first?.lat) && num(t.first?.lon) && num(t.last?.lat) && num(t.last?.lon) ? t : null,
+  );
+  const clean = (v: unknown) => (typeof v === "string" ? v.trim().toUpperCase().slice(0, 60) : "");
+
+  let flightNames: string[] = (Array.isArray(input?.flightPlaces) ? input.flightPlaces : []).map(clean).filter(Boolean).slice(0, 12);
+  if (input?.movementId) {
+    const mv = await prisma.movement.findFirst({
+      where: { id: String(input.movementId), userId: session.userId, type: "FLIGHT" },
+      include: { flight: { select: { takeoffPlace: true, arrivalPlace: true, intermediatePlaces: true } } },
+    });
+    if (mv?.flight) {
+      flightNames = [
+        mv.flight.takeoffPlace,
+        ...(mv.flight.intermediatePlaces ?? "").split(","),
+        mv.flight.arrivalPlace,
+      ].map(clean).filter(Boolean).slice(0, 12);
+    }
+  }
+
+  const customLocations = await prisma.customLocation.findMany({ where: { userId: session.userId } });
+  // Luoghi noti: solo custom location e aeroporti (nessuna rete per i nomi liberi dello storico).
+  // Luoghi del volo: deduplicati, risolti uno alla volta con timeout e cache in memoria.
+  const candidates: PlaceCandidate[] = [];
+  for (const n of Array.from(new Set(flightNames))) {
+    const c = await resolveFlightPlace(n, customLocations);
+    if (c) candidates.push({ name: n, lat: c.lat, lon: c.lon, source: "flight" });
+  }
+  customLocations.forEach((c) => candidates.push({ name: c.name.toUpperCase(), lat: c.lat, lon: c.lon, source: "known" }));
+  Object.values(ITALIAN_AIRPORTS).forEach((a) => candidates.push({ name: a.name.toUpperCase(), lat: a.lat, lon: a.lon, source: "known" }));
+
+  const resolveOne = async (p: { lat: number; lon: number }) =>
+    nameForCoord(p.lat, p.lon, candidates) ?? (await reverseGeocode(p.lat, p.lon)) ?? formatCoordLabel(p.lat, p.lon);
+
+  return Promise.all(
+    tracks.map(async (t): Promise<[string, string]> =>
+      t ? [await resolveOne(t.first), await resolveOne(t.last)] : ["", ""],
+    ),
+  );
 }
 
 /** Aggiunge file GPX a un volo del proprietario (anche già confermato; non ai voli officina). */

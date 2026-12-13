@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { buildGpxDetails, formatGpxTime, resolveTrackDirection, type GpxDetails } from "@/lib/gpx";
-import { getPlaceCoords } from "@/app/acars/actions";
+import { getPlaceCoords, getTrackEndpointNames } from "@/app/acars/actions";
 import { MAX_GPX_FILE_BYTES, gpxTotalSizeError } from "@/lib/flight-gpx";
 import GpxProfilePanel from "./gpx-profile-panel";
 import GpxPreviewMap from "./gpx-preview-map";
@@ -25,6 +25,10 @@ interface Props {
   label?: string;
   dep?: string;
   arr?: string;
+  /** Tappe intermedie del volo (nomi), per etichettare le tracce */
+  stops?: string[];
+  /** Volo già salvato (ACARS): il server legge partenza, tappe e destinazione */
+  movementId?: string;
   /** Data del volo: se la traccia è più lontana di 1 giorno compare un avviso (non bloccante) */
   flightDate?: Date | string | null;
   /** Sola visualizzazione di un file già salvato: solo "Chiudi", niente salvataggio */
@@ -41,15 +45,20 @@ function fmtDuration(ms: number): string {
   return `${Math.floor(min / 60)} h ${String(min % 60).padStart(2, "0")} min`;
 }
 
-export default function GpxUploadPreview({ files, onConfirm, onCancel, label = "Salva tutti", dep, arr, flightDate, readOnly = false, existing }: Props) {
+export default function GpxUploadPreview({ files, onConfirm, onCancel, label = "Salva tutti", dep, arr, stops, movementId, flightDate, readOnly = false, existing }: Props) {
   const [items, setItems] = useState<Item[] | null>(null);
-  // undefined = in caricamento; null = non disponibili (ordine del volo)
+  // Ripiego sul verso dep/arr: undefined = in caricamento; null = non disponibili
   const [coords, setCoords] = useState<{ dep: Coords | null; arr: Coords | null } | null | undefined>(
     dep && arr ? undefined : null,
   );
+  // Nomi [primo, ultimo] per file; undefined = in caricamento, null = non disponibili
+  const [names, setNames] = useState<[string, string][] | null | undefined>(undefined);
 
   useEffect(() => {
-    if (!dep || !arr) return;
+    if (!dep || !arr) {
+      setCoords(null);
+      return;
+    }
     setCoords(undefined);
     let cancelled = false;
     getPlaceCoords([dep, arr])
@@ -65,19 +74,59 @@ export default function GpxUploadPreview({ files, onConfirm, onCancel, label = "
     };
   }, [dep, arr]);
 
-  // Nomi orientati per file; null finché le coordinate non sono arrivate
-  const pairs: ({ dep: string; arr: string } | null)[] | null =
-    items && dep && arr && coords !== undefined
-      ? items.map((it) =>
-          it.info && coords && resolveTrackDirection(it.info.first, it.info.last, coords.dep, coords.arr) === "reversed"
-            ? { dep: arr, arr: dep }
-            : { dep, arr },
-        )
-      : null;
+  const stopsKey = (stops ?? []).join("|");
+  useEffect(() => {
+    setNames(undefined);
+    if (!items) return;
+    const idx = items.map((it, i) => (it.info ? i : -1)).filter((i) => i >= 0).slice(0, 10);
+    if (idx.length === 0) {
+      setNames(null);
+      return;
+    }
+    let cancelled = false;
+    getTrackEndpointNames({
+      tracks: idx.map((i) => ({ first: items[i].info!.first, last: items[i].info!.last })),
+      flightPlaces: [dep, ...(stops ?? []), arr].filter((p): p is string => !!p && !!p.trim()),
+      movementId,
+    })
+      .then((res) => {
+        if (cancelled) return;
+        if (!res || res.length !== idx.length) {
+          setNames(null);
+          return;
+        }
+        const full: [string, string][] = items.map(() => ["", ""]);
+        idx.forEach((i, k) => {
+          full[i] = res[k];
+        });
+        setNames(full);
+      })
+      .catch(() => {
+        if (!cancelled) setNames(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [items, dep, arr, stopsKey, movementId]);
+
+  // Nomi per file; null finché la risposta non è arrivata (ripiego sul verso dep/arr se non disponibili)
+  const pairs: ({ dep: string; arr: string } | null)[] | null = (() => {
+    if (!items) return null;
+    if (names === undefined) return null;
+    if (names) return items.map((it, i) => (it.info && names[i]?.[0] ? { dep: names[i][0], arr: names[i][1] } : null));
+    if (!dep || !arr || coords === undefined) return null;
+    return items.map((it) =>
+      it.info && coords && resolveTrackDirection(it.info.first, it.info.last, coords.dep, coords.arr) === "reversed"
+        ? { dep: arr, arr: dep }
+        : { dep, arr },
+    );
+  })();
   const validPairs = pairs ? pairs.filter((p, i) => p && items?.[i].info) : [];
-  const allSame = validPairs.length > 0 && validPairs.every((p) => p!.dep === validPairs[0]!.dep);
-  const titlePair = pairs ? (allSame ? validPairs[0] : validPairs.length === 0 ? { dep: dep!, arr: arr! } : null) : null;
-  const perFile = !!pairs && validPairs.length > 1 && !allSame;
+  const allSame =
+    validPairs.length > 0 && validPairs.every((p) => p!.dep === validPairs[0]!.dep && p!.arr === validPairs[0]!.arr);
+  const titlePair = pairs && allSame ? validPairs[0] : null;
+  const perFile = !!pairs && validPairs.length > 0 && !allSame;
 
   useEffect(() => {
     let cancelled = false;
@@ -218,7 +267,7 @@ export default function GpxUploadPreview({ files, onConfirm, onCancel, label = "
                   <div style={{ display: "flex", flexDirection: "column", gap: 10, marginTop: 10 }}>
                     <GpxPreviewMap path={info.path} first={info.first} last={info.last} />
                     {info.hasElevation ? (
-                      <GpxProfilePanel details={info.details} dep={pairs?.[i]?.dep ?? (coords === undefined ? undefined : dep)} arr={pairs?.[i]?.arr ?? (coords === undefined ? undefined : arr)} onHoverIndex={noop} onClose={noop} hideClose interactive={false} />
+                      <GpxProfilePanel details={info.details} dep={pairs?.[i]?.dep} arr={pairs?.[i]?.arr} onHoverIndex={noop} onClose={noop} hideClose interactive={false} />
                     ) : (
                       <p className="muted" style={{ margin: 0, fontSize: 13 }}>
                         Il file non contiene le quote: niente profilo, ma si può salvare.

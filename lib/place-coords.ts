@@ -2,7 +2,8 @@ import { getCoordinatesFromName, ITALIAN_AIRPORTS, PLACE_TO_METAR } from "@/lib/
 
 export async function resolveCoords(
   name: string,
-  customLocations: Array<{ name: string; lat: number; lon: number }>
+  customLocations: Array<{ name: string; lat: number; lon: number }>,
+  timeoutMs?: number
 ): Promise<{ lat: number; lon: number } | null> {
   const cleanName = name.trim().toUpperCase();
   if (!cleanName) return null;
@@ -16,7 +17,7 @@ export async function resolveCoords(
     return { lat: ITALIAN_AIRPORTS[cleanName].lat, lon: ITALIAN_AIRPORTS[cleanName].lon };
   }
 
-  const geo = await getCoordinatesFromName(name);
+  const geo = await getCoordinatesFromName(name, timeoutMs);
   if (geo) {
     return { lat: geo.lat, lon: geo.lon };
   }

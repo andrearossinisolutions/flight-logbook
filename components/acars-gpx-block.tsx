@@ -134,6 +134,7 @@ export default function AcarsGpxBlock({
           files={picked}
           dep={dep ?? undefined}
           arr={arr ?? undefined}
+          movementId={movementId}
           flightDate={flightDateIso}
           onConfirm={confirm}
           onCancel={() => setPicked(null)}
@@ -146,6 +147,7 @@ export default function AcarsGpxBlock({
           files={viewGpx}
           dep={dep ?? undefined}
           arr={arr ?? undefined}
+          movementId={movementId}
           flightDate={flightDateIso}
           onConfirm={() => {}}
           onCancel={() => setViewGpx(null)}

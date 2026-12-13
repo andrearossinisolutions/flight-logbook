@@ -19,9 +19,14 @@
         "subject": "Anteprima GPX in modale fissa e non interattiva"
       },
       {
-        "hash": "b19a381",
+        "hash": "48ed193",
         "date": "2026-12-13",
         "subject": "Anteprima GPX con la rotta nel verso giusto"
+      },
+      {
+        "hash": "6adf5e8",
+        "date": "2026-12-13",
+        "subject": "Etichette GPX dai punti reali della traccia"
       }
     ]
   },
