@@ -323,7 +323,7 @@ export default function WeekendWeatherBriefing({
                 <table className="table" style={{ width: "100%", tableLayout: "fixed", borderCollapse: "collapse", minWidth: 260 }}>
                   <thead>
                     <tr style={{ borderBottom: "2px solid var(--border)", textAlign: "left" }}>
-                      <th style={{ padding: "10px 6px", width: 82 }}>Aeroporto</th>
+                      <th style={{ padding: "10px 6px", width: 100 }}>Aeroporto</th>
                       {nearbyDays.map((d) => (
                         <th key={d} style={{ padding: "10px 6px", overflowWrap: "anywhere", wordBreak: "normal", hyphens: "none" }}>{d === "friday" ? "Venerdì" : d === "saturday" ? "Sabato" : "Domenica"}</th>
                       ))}
@@ -333,7 +333,7 @@ export default function WeekendWeatherBriefing({
                     {data.nearbyWeather.map((apt: any) => (
                       <tr key={apt.icao} style={{ borderBottom: "1px solid var(--border)" }}>
                         <td style={{ padding: "12px 6px", fontWeight: 700, verticalAlign: "top", overflowWrap: "break-word" }}>
-                          {apt.icao} <span style={{ fontWeight: 400, fontSize: "0.8rem", color: "var(--text-muted)" }}>({apt.distanceKm} km)</span>
+                          {apt.icao} <span style={{ fontWeight: 400, fontSize: "0.8rem", color: "var(--text-muted)" }}>({apt.distanceKm} km{apt.direction && data.baseName ? ` ${apt.direction} ${data.baseName}` : ""})</span>
                         </td>
                         {nearbyDays.map((d) => (
                           <td key={d} style={{ padding: "12px 6px", verticalAlign: "top", overflow: "visible", overflowWrap: "break-word", minWidth: 0 }}>

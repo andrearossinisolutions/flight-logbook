@@ -1,6 +1,7 @@
 "use server";
 
 import { getWeekendDates, fetchWeekendWeather } from "@/lib/daily-jobs";
+import { compassDirection } from "@/lib/geo";
 import { getCoordinatesFromName, ITALIAN_AIRPORTS } from "@/lib/weather";
 
 function getDistanceKm(lat1: number, lon1: number, lat2: number, lon2: number) {
@@ -39,6 +40,8 @@ export async function getWeekendWeatherAction(defaultBase: string) {
       }
     }
 
+    const baseName = baseApt?.name || defaultBase.trim();
+
     if (!baseAptFound) {
       return { error: "Impossibile trovare le coordinate della tua base." };
     }
@@ -57,7 +60,8 @@ export async function getWeekendWeatherAction(defaultBase: string) {
           name: apt.name,
           lat: apt.lat,
           lon: apt.lon,
-          distanceKm: Math.round(dist)
+          distanceKm: Math.round(dist),
+          direction: compassDirection(baseLat, baseLon, apt.lat, apt.lon)
         });
       }
     }
@@ -73,6 +77,7 @@ export async function getWeekendWeatherAction(defaultBase: string) {
           icao: apt.icao,
           name: apt.name,
           distanceKm: apt.distanceKm,
+          direction: apt.direction,
           weather: w
         });
       }
@@ -89,6 +94,7 @@ export async function getWeekendWeatherAction(defaultBase: string) {
         saturday: formatDateStr(dates.saturday),
         sunday: formatDateStr(dates.sunday)
       },
+      baseName,
       baseWeather,
       nearbyWeather
     };
