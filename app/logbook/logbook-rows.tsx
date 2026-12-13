@@ -696,10 +696,11 @@ function dashboardItem(item: any, progressive: { saldo: number; minutes: number 
                 {item.flight?.intermediatePlaces &&
                   item.flight.intermediatePlaces.split(",").map((s: string, idx: number) => {
                     const name = s.trim();
+                    const plannedTime = item.isDraft ? plannedStopTimes(item.flight)[idx] : null;
                     const isOverflight = (item.flight?.overflightPlaces ?? "")
                       .split(",")
                       .some((o: string) => o.trim().toUpperCase() === name.toUpperCase());
-                    return <span key={idx}> · {isOverflight ? "📍" : "🛬"} {name}</span>;
+                    return <span key={idx}> · {isOverflight ? "📍" : "🛬"} {name}{plannedTime ? ` (${plannedTime})` : ""}</span>;
                   })
                 }
                 {" · 🛬 "}{item.flight?.arrivalPlace ?? "?"}
@@ -771,6 +772,37 @@ export function flightType(flight: any) {
   return isPartnership ? "Volo Società" : "Noleggio";
 }
 
+// Orari pianificati di ripartenza per tappa (indice = tappe non vuote), "dd/MM HH:mm" in ora di Roma.
+function plannedStopTimes(flight: any): (string | null)[] {
+  if (!flight?.intermediateTimes) return [];
+  try {
+    const list = JSON.parse(flight.intermediateTimes);
+    if (!Array.isArray(list)) return [];
+    return list.map((v: unknown) => {
+      if (typeof v !== "string") return null;
+      const [d, t] = formatDateTimeInput(v).split("T");
+      if (!d || !t) return null;
+      return `${d.slice(8, 10)}/${d.slice(5, 7)} ${t}`;
+    });
+  } catch {
+    return [];
+  }
+}
+
+function itineraryLine(flight: any, isDraft: boolean): string | null {
+  if (!flight?.intermediatePlaces) return null;
+  const times = isDraft ? plannedStopTimes(flight) : [];
+  const stops = flight.intermediatePlaces
+    .split(",")
+    .map((s: string) => s.trim())
+    .filter(Boolean)
+    .map((name: string, idx: number) => {
+      const t = times[idx];
+      return t ? `${name} (ripartenza ${t})` : name;
+    });
+  return `Itinerario: ${[flight.takeoffPlace ?? "?", ...stops, flight.arrivalPlace ?? "?"].join(" > ")}`;
+}
+
 function buildCalendarLink(item: any) {
   if (item.type === "REMINDER") {
     return buildReminderCalendarLink(item);
@@ -788,6 +820,7 @@ function buildCalendarLink(item: any) {
     `Tipo: ${flightType(item.flight)}`,
     `Aeromobile: ${item.flight?.aircraftRegistration ?? "I-4150"} · ${item.flight?.aircraftType ?? "P92"}`,
     `Durata prevista: ${minutesToHoursMinutes(item.flight?.durationMinutes ?? 0)}`,
+    itineraryLine(item.flight, item.isDraft),
     item.notes ? `Note: ${item.notes}` : null,
   ]
     .filter(Boolean)

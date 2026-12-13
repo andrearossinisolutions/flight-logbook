@@ -13,6 +13,8 @@ export type FlightFormValues = {
   arrivalPlace: string;
   intermediatePlaces: string;
   overflightPlaces: string;
+  // JSON: array di stringhe datetime-local (ora di Roma, "" = non impostato), allineato alle tappe non vuote
+  intermediateTimes: string;
   engineOn: string;
   engineOff: string;
   takeoffAt: string;
@@ -71,6 +73,52 @@ function parseOptionalDateTime(value: FormDataEntryValue | null, label: string) 
   }
 
   return parsed;
+}
+
+// Orari pianificati di ripartenza dalle tappe di atterraggio (solo voli in bozza).
+// Ritorna un JSON di ISO UTC / null allineato alle tappe non vuote, oppure null se non ce ne sono.
+function parseIntermediateTimes(args: {
+  raw: string;
+  isDraft: boolean;
+  intermediatePlaces: string;
+  overflightPlaces: string;
+  flightDate: Date;
+}) {
+  if (!args.isDraft || !args.raw.trim() || !args.intermediatePlaces) return null;
+
+  let list: unknown;
+  try {
+    list = JSON.parse(args.raw);
+  } catch {
+    return null;
+  }
+
+  const names = args.intermediatePlaces.split(",").map((s) => s.trim()).filter(Boolean);
+  if (!Array.isArray(list) || list.length !== names.length) return null;
+
+  const times: (Date | null)[] = list.map((v, i) => {
+    if (typeof v !== "string" || !v.trim()) return null;
+    const d = parseRomeDateTime(v);
+    if (!d || Number.isNaN(d.getTime())) {
+      throw new Error(`L'orario pianificato della tappa ${names[i]} non è valido.`);
+    }
+    return d;
+  });
+
+  let previous = args.flightDate;
+  for (let i = 0; i < times.length; i++) {
+    const t = times[i];
+    if (!t) continue;
+    if (t.getTime() <= previous.getTime()) {
+      throw new Error(
+        `Tappa ${i + 1} (${names[i]}): l'orario deve essere successivo alla partenza e alla tappa precedente.`
+      );
+    }
+    previous = t;
+  }
+
+  if (times.every((t) => t === null)) return null;
+  return JSON.stringify(times.map((t) => (t ? t.toISOString() : null)));
 }
 
 export function parseFlightFormData(formData: FormData) {
@@ -202,6 +250,14 @@ export function parseFlightFormData(formData: FormData) {
     throw new Error("Data volo non valida.");
   }
 
+  const intermediateTimes = parseIntermediateTimes({
+    raw: String(formData.get("intermediateTimes") ?? ""),
+    isDraft,
+    intermediatePlaces: intermediatePlacesRaw,
+    overflightPlaces: overflightPlacesRaw,
+    flightDate: parsedDate,
+  });
+
   return {
     date: parsedDate,
     notes: notesRaw || null,
@@ -211,6 +267,7 @@ export function parseFlightFormData(formData: FormData) {
     arrivalPlace: arrivalPlaceRaw || null,
     intermediatePlaces: intermediatePlacesRaw || null,
     overflightPlaces: intermediatePlacesRaw ? overflightPlacesRaw || null : null,
+    intermediateTimes,
     engineOn,
     engineOff,
     takeoffAt,
@@ -249,6 +306,7 @@ export function buildFlightInitialValues(args: {
     arrivalPlace: string | null;
     intermediatePlaces?: string | null;
     overflightPlaces?: string | null;
+    intermediateTimes?: string | null;
     engineOn: Date | null;
     engineOff: Date | null;
     takeoffAt?: Date | null;
@@ -286,6 +344,18 @@ export function buildFlightInitialValues(args: {
     arrivalPlace: flight.arrivalPlace ?? "",
     intermediatePlaces: flight.intermediatePlaces ?? "",
     overflightPlaces: flight.overflightPlaces ?? "",
+    intermediateTimes: (() => {
+      if (!flight.intermediateTimes) return "";
+      try {
+        const list = JSON.parse(flight.intermediateTimes);
+        if (!Array.isArray(list)) return "";
+        return JSON.stringify(
+          list.map((v) => (typeof v === "string" ? formatDateTimeInput(v) : ""))
+        );
+      } catch {
+        return "";
+      }
+    })(),
     engineOn: formatDateTimeInput(flight.engineOn),
     engineOff: formatDateTimeInput(flight.engineOff),
     takeoffAt: formatDateTimeInput(flight.takeoffAt ?? null),

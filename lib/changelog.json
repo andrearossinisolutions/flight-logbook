@@ -1,5 +1,16 @@
 [
   {
+    "version": "2.0.0-rc.4",
+    "date": "2026-12-13",
+    "commits": [
+      {
+        "hash": "747190d",
+        "date": "2026-12-13",
+        "subject": "Orario di ripartenza pianificato per ogni tappa"
+      }
+    ]
+  },
+  {
     "version": "2.0.0-rc.3",
     "date": "2026-12-13",
     "commits": [
@@ -29,7 +40,7 @@
         "subject": "Etichette GPX dai punti reali della traccia"
       },
       {
-        "hash": "9f1f43f",
+        "hash": "9e9cbf8",
         "date": "2026-12-13",
         "subject": "Etichette dei luoghi disattivate nell'anteprima GPX"
       }

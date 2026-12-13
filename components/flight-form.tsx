@@ -85,6 +85,7 @@ function buildInitialValues(
     arrivalPlace: initialValues?.arrivalPlace ?? "",
     intermediatePlaces: initialValues?.intermediatePlaces ?? "",
     overflightPlaces: initialValues?.overflightPlaces ?? "",
+    intermediateTimes: initialValues?.intermediateTimes ?? "",
     engineOn: initialValues?.engineOn ?? "",
     engineOff: initialValues?.engineOff ?? "",
     takeoffAt: initialValues?.takeoffAt ?? "",
@@ -239,6 +240,20 @@ export default function FlightForm({
         if (overflightNames.includes(name.toUpperCase())) result.push(idx);
       });
     return result;
+  });
+
+  // Orari pianificati di ripartenza (datetime-local, "" = non impostato), in parallelo a tappe
+  const [tappeTimes, setTappeTimes] = useState<string[]>(() => {
+    const count = tappe.length;
+    let saved: unknown = [];
+    try {
+      saved = initialValues?.intermediateTimes ? JSON.parse(initialValues.intermediateTimes) : [];
+    } catch {
+      saved = [];
+    }
+    return Array.from({ length: count }, (_, i) =>
+      Array.isArray(saved) && typeof saved[i] === "string" ? saved[i] : ""
+    );
   });
 
   const overflightPlacesValue = tappe
@@ -992,6 +1007,7 @@ export default function FlightForm({
                     onClick={() => {
                       const newTappe = tappe.filter((_, i) => i !== idx);
                       setTappe(newTappe);
+                      setTappeTimes(tappeTimes.filter((_, i) => i !== idx));
                       setOverflights(
                         overflights.filter((i) => i !== idx).map((i) => (i > idx ? i - 1 : i))
                       );
@@ -1000,12 +1016,36 @@ export default function FlightForm({
                   >
                     Rimuovi
                   </button>
+                  {insertMode === "FUTURE" && !overflights.includes(idx) && (
+                    <label style={{ display: "flex", alignItems: "center", gap: "6px", fontSize: "0.85rem", flexBasis: "100%", paddingLeft: "68px" }}>
+                      Ripartenza prevista
+                      <input
+                        className="input"
+                        type="datetime-local"
+                        min={
+                          [date, ...tappeTimes.slice(0, idx)]
+                            .filter((v, i) => v && (i === 0 || !overflights.includes(i - 1)))
+                            .pop() || undefined
+                        }
+                        value={tappeTimes[idx] ?? ""}
+                        onChange={(e) => {
+                          const next = [...tappeTimes];
+                          next[idx] = e.target.value;
+                          setTappeTimes(next);
+                        }}
+                        style={{ maxWidth: "220px" }}
+                      />
+                    </label>
+                  )}
                 </div>
               ))}
               <button
                 className="btn secondary"
                 type="button"
-                onClick={() => setTappe([...tappe, ""])}
+                onClick={() => {
+                  setTappe([...tappe, ""]);
+                  setTappeTimes([...tappeTimes, ""]);
+                }}
                 style={{ alignSelf: "flex-start", padding: "6px 12px", height: "auto", fontSize: "0.85rem", marginTop: "4px" }}
               >
                 ➕ Aggiungi Tappa
@@ -1014,6 +1054,20 @@ export default function FlightForm({
             )}
 
             <input type="hidden" name="intermediatePlaces" value={workshopActive ? "" : tappe.filter(t => t.trim() !== "").join(",")} />
+            <input
+              type="hidden"
+              name="intermediateTimes"
+              value={
+                workshopActive || insertMode !== "FUTURE"
+                  ? ""
+                  : JSON.stringify(
+                      tappe
+                        .map((t, i) => ({ t, time: overflights.includes(i) ? "" : tappeTimes[i] ?? "" }))
+                        .filter((x) => x.t.trim() !== "")
+                        .map((x) => x.time)
+                    )
+              }
+            />
             <input type="hidden" name="overflightPlaces" value={workshopActive ? "" : overflightPlacesValue} />
           </div>
 

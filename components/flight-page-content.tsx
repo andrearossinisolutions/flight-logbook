@@ -256,11 +256,13 @@ export default async function FlightPageContent(
           arrivalPlace: parsed.takeoffPlace,
           intermediatePlaces: null,
           overflightPlaces: null,
+          intermediateTimes: null,
         }
       : {
           arrivalPlace: parsed.arrivalPlace,
           intermediatePlaces: parsed.intermediatePlaces,
           overflightPlaces: parsed.overflightPlaces,
+          intermediateTimes: parsed.intermediateTimes,
         };
     const fuelInput = {
       fuelStartLiters: parsed.fuelStartLiters,
@@ -432,6 +434,7 @@ export default async function FlightPageContent(
             arrivalPlace: flightPlaces.arrivalPlace,
             intermediatePlaces: flightPlaces.intermediatePlaces,
             overflightPlaces: flightPlaces.overflightPlaces,
+            intermediateTimes: flightPlaces.intermediateTimes,
             engineOn: parsed.engineOn,
             engineOff: parsed.engineOff,
             takeoffAt: parsed.takeoffAt,
@@ -544,6 +547,7 @@ export default async function FlightPageContent(
             arrivalPlace: flightPlaces.arrivalPlace,
             intermediatePlaces: flightPlaces.intermediatePlaces,
             overflightPlaces: flightPlaces.overflightPlaces,
+            intermediateTimes: flightPlaces.intermediateTimes,
             engineOn: parsed.engineOn,
             engineOff: parsed.engineOff,
             takeoffAt: parsed.takeoffAt,
@@ -664,6 +668,7 @@ export default async function FlightPageContent(
         arrivalPlace: movementToEdit.flight.arrivalPlace,
         intermediatePlaces: movementToEdit.flight.intermediatePlaces,
         overflightPlaces: movementToEdit.flight.overflightPlaces,
+        intermediateTimes: movementToEdit.flight.intermediateTimes,
         engineOn: movementToEdit.flight.engineOn,
         engineOff: movementToEdit.flight.engineOff,
         takeoffAt: movementToEdit.flight.takeoffAt,

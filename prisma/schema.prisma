@@ -111,6 +111,7 @@ model Flight {
   arrivalPlace          String?
   intermediatePlaces    String?         // Comma-separated list of intermediate stops
   overflightPlaces      String?         // Comma-separated subset of intermediatePlaces that are overflight only (not landings)
+  intermediateTimes     String?         // JSON: array di orari pianificati di ripartenza (ISO UTC o null), allineato alle tappe intermedie; solo voli in bozza
   engineOn              DateTime?
   engineOff             DateTime?
   takeoffAt             DateTime?
