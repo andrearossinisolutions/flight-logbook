@@ -291,9 +291,31 @@ export function computeDayIndex(hours: HourCondition[]): DayIndex {
     counts = tally([1]);
     if (goodByVis > 0) { const c = counts.get("Visibilità 5–10 km") ?? { n: 0, sev: 1 }; c.n += goodByVis; counts.set("Visibilità 5–10 km", c); }
   }
-  const top = [...counts.entries()].sort((a, b) => b[1].n - a[1].n || b[1].sev - a[1].sev)[0];
-  // nel motivo del giorno la dicitura è per esteso (le fasce restano abbreviate)
-  const reasons = top ? top[0].replace("Ghiaccio carb.", "Ghiaccio carburatore") : label === "Ottimo 🟢" ? "Nessuna criticità" : "";
+  const pick = (m: Map<string, { n: number; sev: number }>, skip?: string) =>
+    [...m.entries()].filter(([k]) => k !== skip).sort((x, y) => y[1].n - x[1].n || y[1].sev - x[1].sev)[0];
+  const full = (k: string) => k.replace("Ghiaccio carb.", "Ghiaccio carburatore");
+  // con ore rosse: prima il pericolo più grave (parametro delle ore rosse, con la fascia oraria se non copre tutta la giornata), poi il più frequente tra gli altri
+  const redTop = pick(tally([3]));
+  let reasons: string;
+  if (redTop) {
+    const hrs = known.filter((h) => h.severity === 3 && realReasons(h).includes(redTop[0])).map((h) => h.hour).sort((x, y) => x - y);
+    let text = full(redTop[0]);
+    if (hrs.length < TOTAL) {
+      const runs: string[] = [];
+      let s0 = hrs[0], prev = hrs[0];
+      for (const hh of [...hrs.slice(1), Infinity]) {
+        if (hh !== prev + 1) { runs.push(`${pad2(s0)}–${pad2(prev + 1)}`); s0 = hh; }
+        prev = hh;
+      }
+      text += ` ${runs.join(", ")}`;
+    }
+    const second = pick(tally([2, 3]), redTop[0]);
+    reasons = second ? `${text} · ${full(second[0])}` : text;
+  } else {
+    const top = pick(counts);
+    // nel motivo del giorno la dicitura è per esteso (le fasce restano abbreviate)
+    reasons = top ? full(top[0]) : label === "Ottimo 🟢" ? "Nessuna criticità" : "";
+  }
   return { label, color, reasons };
 }
 
