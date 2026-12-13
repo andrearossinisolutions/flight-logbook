@@ -4,9 +4,14 @@
     "date": "2026-12-13",
     "commits": [
       {
-        "hash": "747190d",
+        "hash": "35f596a",
         "date": "2026-12-13",
         "subject": "Orario di ripartenza pianificato per ogni tappa"
+      },
+      {
+        "hash": "7492bba",
+        "date": "2026-12-13",
+        "subject": "Layout delle tappe intermedie nel form"
       }
     ]
   },

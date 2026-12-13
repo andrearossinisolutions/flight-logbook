@@ -972,8 +972,9 @@ export default function FlightForm({
                 <span className="muted" style={{ fontSize: "0.85rem" }}>Nessuna tappa intermedia inserita.</span>
               ) : null}
               {tappe.map((tappa, idx) => (
-                <div key={idx} className="row" style={{ gap: "8px", alignItems: "center" }}>
-                  <span style={{ fontSize: "0.85rem", color: "var(--muted)", minWidth: "60px" }}>Tappa {idx + 1}:</span>
+                <div key={idx} style={{ display: "flex", flexDirection: "column", gap: "8px", paddingTop: idx > 0 ? "12px" : 0, borderTop: idx > 0 ? "1px solid var(--border)" : "none", minWidth: 0 }}>
+                  <label style={{ display: "flex", flexDirection: "column", gap: "4px", fontSize: "0.85rem", color: "var(--muted)", minWidth: 0 }}>
+                  Tappa {idx + 1}
                   <input
                     className="input"
                     type="text"
@@ -985,9 +986,11 @@ export default function FlightForm({
                       setTappe(newTappe);
                     }}
                     placeholder="Es. Linate"
-                    style={{ flex: 1 }}
+                    style={{ width: "100%", minHeight: "44px", boxSizing: "border-box" }}
                   />
-                  <label style={{ display: "flex", alignItems: "center", gap: "4px", fontSize: "0.85rem", whiteSpace: "nowrap" }}>
+                  </label>
+                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px" }}>
+                  <label style={{ display: "flex", alignItems: "center", gap: "6px", fontSize: "0.85rem", whiteSpace: "nowrap", minHeight: "44px" }}>
                     <input
                       type="checkbox"
                       checked={!overflights.includes(idx)}
@@ -1012,12 +1015,13 @@ export default function FlightForm({
                         overflights.filter((i) => i !== idx).map((i) => (i > idx ? i - 1 : i))
                       );
                     }}
-                    style={{ padding: "8px 12px", height: "auto", fontSize: "0.85rem", color: "var(--danger)", borderColor: "var(--danger)" }}
+                    style={{ padding: "8px 12px", height: "auto", minHeight: "44px", fontSize: "0.85rem", color: "var(--danger)", borderColor: "var(--danger)" }}
                   >
                     Rimuovi
                   </button>
+                  </div>
                   {insertMode === "FUTURE" && !overflights.includes(idx) && (
-                    <label style={{ display: "flex", alignItems: "center", gap: "6px", fontSize: "0.85rem", flexBasis: "100%", paddingLeft: "68px" }}>
+                    <label style={{ display: "flex", flexDirection: "column", gap: "4px", fontSize: "0.85rem", color: "var(--muted)", minWidth: 0 }}>
                       Ripartenza prevista
                       <input
                         className="input"
@@ -1033,7 +1037,7 @@ export default function FlightForm({
                           next[idx] = e.target.value;
                           setTappeTimes(next);
                         }}
-                        style={{ maxWidth: "220px" }}
+                        style={{ width: "100%", minHeight: "44px", boxSizing: "border-box" }}
                       />
                     </label>
                   )}
