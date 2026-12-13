@@ -14,7 +14,7 @@ import type { FlightFormValues } from "@/lib/flight-form";
 import { extractGpxTimeRange, parseGpxTrackPoints } from "@/lib/gpx";
 import { gpxTotalSizeError, MAX_GPX_FILE_BYTES } from "@/lib/flight-gpx";
 import GpxUploadPreview from "@/components/gpx-upload-preview";
-import { deleteFlightGpx } from "@/app/acars/actions";
+import { deleteFlightGpx, getFlightGpxContent } from "@/app/acars/actions";
 import {
   MAX_TECHNICAL_LITERS,
   companyFlightCost,
@@ -213,6 +213,8 @@ export default function FlightForm({
   const [existingGpx, setExistingGpx] = useState(existingGpxFiles);
   const [gpxDeleteArmed, setGpxDeleteArmed] = useState<string | null>(null);
   const [gpxDeleting, setGpxDeleting] = useState(false);
+  const [viewGpx, setViewGpx] = useState<File[] | null>(null);
+  const [viewLoadingId, setViewLoadingId] = useState<string | null>(null);
 
   const [tappe, setTappe] = useState<string[]>(() => {
     if (initialValues?.intermediatePlaces) {
@@ -289,6 +291,20 @@ export default function FlightForm({
       gpxInputRef.current.files = dt.files;
     }
     await applyGpxFiles(kept);
+  }
+
+  async function viewExistingGpx(id: string) {
+    setViewLoadingId(id);
+    setGpxError(null);
+    try {
+      const res = await getFlightGpxContent(id);
+      if (res.ok) setViewGpx([new File([res.content], res.name, { type: "application/gpx+xml" })]);
+      else setGpxError(res.error);
+    } catch {
+      setGpxError("Connessione assente o sessione scaduta. Riprova.");
+    } finally {
+      setViewLoadingId(null);
+    }
   }
 
   async function removeExistingGpx(id: string) {
@@ -1040,16 +1056,25 @@ export default function FlightForm({
                 </span>
                 <ul style={{ listStyle: "none", margin: "6px 0 0", padding: 0, display: "flex", flexDirection: "column", gap: 6 }}>
                   {existingGpx.map((f) => (
-                    <li key={f.id} style={{ display: "flex", gap: 8, alignItems: "center", justifyContent: "space-between", flexWrap: "wrap" }}>
-                      <span style={{ fontSize: 13, wordBreak: "break-all" }}>
+                    <li key={f.id} style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                      <span style={{ fontSize: 13, wordBreak: "break-all", minWidth: 0, flex: "1 1 100%" }}>
                         {f.name}
                         {typeof f.size === "number" ? ` (${Math.max(1, Math.round(f.size / 1024))} KB)` : ""}
                       </span>
+                      <button
+                        type="button"
+                        className="btn secondary"
+                        style={{ flex: 1, minHeight: 44 }}
+                        disabled={viewLoadingId !== null}
+                        onClick={() => viewExistingGpx(f.id)}
+                      >
+                        {viewLoadingId === f.id ? "Apertura..." : "Visualizza"}
+                      </button>
                       {canDeleteGpx && (
                         <button
                           type="button"
                           className="btn secondary"
-                          style={{ minHeight: 44 }}
+                          style={{ flex: 1, minHeight: 44 }}
                           disabled={gpxDeleting}
                           onClick={() => removeExistingGpx(f.id)}
                         >
@@ -1069,6 +1094,18 @@ export default function FlightForm({
                 flightDate={date || null}
                 onConfirm={confirmGpxPreview}
                 onCancel={cancelGpxPreview}
+                existing={existingGpx.filter((f): f is { id: string; name: string; size: number } => typeof f.size === "number")}
+              />
+            )}
+            {viewGpx && (
+              <GpxUploadPreview
+                readOnly
+                files={viewGpx}
+                dep={takeoffPlace.trim() || undefined}
+                arr={arrivalPlace.trim() || undefined}
+                flightDate={date || null}
+                onConfirm={() => {}}
+                onCancel={() => setViewGpx(null)}
               />
             )}
           </div>

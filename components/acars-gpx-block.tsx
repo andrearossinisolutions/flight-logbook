@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef, useState, useTransition } from "react";
-import { deleteFlightGpx, uploadFlightGpx, type GpxFileInfo } from "@/app/acars/actions";
+import { deleteFlightGpx, getFlightGpxContent, uploadFlightGpx, type GpxFileInfo } from "@/app/acars/actions";
 import { gpxTotalSizeError } from "@/lib/flight-gpx";
 import GpxUploadPreview from "./gpx-upload-preview";
 
@@ -21,6 +21,8 @@ export default function AcarsGpxBlock({
   const [picked, setPicked] = useState<File[] | null>(null);
   const [saved, setSaved] = useState<GpxFileInfo[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [viewGpx, setViewGpx] = useState<File[] | null>(null);
+  const [viewLoadingId, setViewLoadingId] = useState<string | null>(null);
   const [armed, setArmed] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
 
@@ -63,6 +65,20 @@ export default function AcarsGpxBlock({
     });
   };
 
+  const view = async (id: string) => {
+    setViewLoadingId(id);
+    setError(null);
+    try {
+      const res = await getFlightGpxContent(id);
+      if (res.ok) setViewGpx([new File([res.content], res.name, { type: "application/gpx+xml" })]);
+      else setError(res.error);
+    } catch {
+      setError("Impossibile aprire il file: controlla la connessione e riprova.");
+    } finally {
+      setViewLoadingId(null);
+    }
+  };
+
   const remove = (id: string) => {
     if (armed !== id) {
       setArmed(id);
@@ -95,9 +111,12 @@ export default function AcarsGpxBlock({
       {saved.length > 0 && (
         <ul>
           {saved.map((f) => (
-            <li key={f.id}>
-              <span style={{ wordBreak: "break-all" }}>{f.name} ({Math.max(1, Math.round(f.size / 1024))} KB)</span>
-              <button type="button" className="acars-cancel" style={{ minHeight: 44, padding: "0 12px" }} disabled={pending} onClick={() => remove(f.id)}>
+            <li key={f.id} style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+              <span style={{ wordBreak: "break-all", minWidth: 0, flex: "1 1 100%" }}>{f.name} ({Math.max(1, Math.round(f.size / 1024))} KB)</span>
+              <button type="button" className="acars-cancel" style={{ flex: 1, minHeight: 44, padding: "0 12px" }} disabled={pending || viewLoadingId !== null} onClick={() => view(f.id)}>
+                {viewLoadingId === f.id ? "Apertura..." : "Visualizza"}
+              </button>
+              <button type="button" className="acars-cancel" style={{ flex: 1, minHeight: 44, padding: "0 12px" }} disabled={pending} onClick={() => remove(f.id)}>
                 {armed === f.id ? "Tocca ancora per eliminare" : "Elimina"}
               </button>
             </li>
@@ -118,6 +137,18 @@ export default function AcarsGpxBlock({
           flightDate={flightDateIso}
           onConfirm={confirm}
           onCancel={() => setPicked(null)}
+          existing={saved}
+        />
+      )}
+      {viewGpx && (
+        <GpxUploadPreview
+          readOnly
+          files={viewGpx}
+          dep={dep ?? undefined}
+          arr={arr ?? undefined}
+          flightDate={flightDateIso}
+          onConfirm={() => {}}
+          onCancel={() => setViewGpx(null)}
         />
       )}
     </div>

@@ -4,9 +4,14 @@
     "date": "2026-12-13",
     "commits": [
       {
-        "hash": "c2da7be",
+        "hash": "c277c20",
         "date": "2026-12-13",
         "subject": "Caricamento GPX con anteprima a fine volo ACARS ed eliminazione dei GPX"
+      },
+      {
+        "hash": "def44e5",
+        "date": "2026-12-13",
+        "subject": "Tasto Visualizza per i GPX già caricati"
       }
     ]
   },

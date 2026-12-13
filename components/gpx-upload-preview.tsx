@@ -23,6 +23,10 @@ interface Props {
   arr?: string;
   /** Data del volo: se la traccia è più lontana di 1 giorno compare un avviso (non bloccante) */
   flightDate?: Date | string | null;
+  /** Sola visualizzazione di un file già salvato: solo "Chiudi", niente salvataggio */
+  readOnly?: boolean;
+  /** File già salvati: avviso (non bloccante) se uno nuovo ha stesso nome e dimensione */
+  existing?: { name: string; size: number }[];
 }
 
 const noop = () => {};
@@ -33,7 +37,7 @@ function fmtDuration(ms: number): string {
   return `${Math.floor(min / 60)} h ${String(min % 60).padStart(2, "0")} min`;
 }
 
-export default function GpxUploadPreview({ files, onConfirm, onCancel, label = "Salva tutti", dep, arr, flightDate }: Props) {
+export default function GpxUploadPreview({ files, onConfirm, onCancel, label = "Salva tutti", dep, arr, flightDate, readOnly = false, existing }: Props) {
   const [items, setItems] = useState<Item[] | null>(null);
 
   useEffect(() => {
@@ -82,7 +86,7 @@ export default function GpxUploadPreview({ files, onConfirm, onCancel, label = "
       className="gpx-preview-overlay"
       role="dialog"
       aria-modal="true"
-      aria-label="Anteprima tracce GPX"
+      aria-label={readOnly ? "Traccia GPX" : "Anteprima tracce GPX"}
     >
       <style>{`
         .gpx-preview-overlay {
@@ -107,10 +111,12 @@ export default function GpxUploadPreview({ files, onConfirm, onCancel, label = "
       `}</style>
       <div className="gpx-preview-sheet">
         <div style={{ padding: "calc(12px + env(safe-area-inset-top, 0px)) 12px 0" }}>
-          <h3 style={{ margin: 0 }}>Anteprima GPX{dep && arr ? ` · ${dep} → ${arr}` : ""}</h3>
-          <p className="muted" style={{ margin: "4px 0 0", fontSize: 13 }}>
-            Controlla le tracce prima di salvarle. Finché non confermi non viene scritto nulla.
-          </p>
+          <h3 style={{ margin: 0 }}>{readOnly ? "Traccia GPX" : "Anteprima GPX"}{dep && arr ? ` · ${dep} → ${arr}` : ""}</h3>
+          {!readOnly && (
+            <p className="muted" style={{ margin: "4px 0 0", fontSize: 13 }}>
+              Controlla le tracce prima di salvarle. Finché non confermi non viene scritto nulla.
+            </p>
+          )}
         </div>
         <div className="gpx-preview-body">
           {!items && <p className="muted">Lettura dei file in corso...</p>}
@@ -119,6 +125,8 @@ export default function GpxUploadPreview({ files, onConfirm, onCancel, label = "
             const info = it.info;
             const far =
               info && info.start !== null && refTime !== null && Math.abs(info.start - refTime) > DAY_MS;
+            const dup =
+              !readOnly && !!existing?.some((e) => e.name === it.file.name && e.size === it.file.size);
             return (
               <div key={`${it.file.name}-${i}`} className="card" style={{ margin: 0 }}>
                 <div style={{ display: "flex", gap: 8, alignItems: "flex-start", justifyContent: "space-between", flexWrap: "wrap" }}>
@@ -132,11 +140,18 @@ export default function GpxUploadPreview({ files, onConfirm, onCancel, label = "
                       </div>
                     )}
                   </div>
-                  <button type="button" className="btn secondary" style={{ minHeight: 44 }} onClick={() => remove(i)}>
-                    Togli questo file
-                  </button>
+                  {!readOnly && (
+                    <button type="button" className="btn secondary" style={{ minHeight: 44 }} onClick={() => remove(i)}>
+                      Togli questo file
+                    </button>
+                  )}
                 </div>
                 {it.error && <p style={{ color: "var(--danger)", margin: "8px 0 0" }}>{it.error}</p>}
+                {dup && (
+                  <p style={{ color: "#b45309", margin: "8px 0 0", fontSize: 13 }}>
+                    Attenzione: un file con lo stesso nome e la stessa dimensione è già salvato per questo volo.
+                  </p>
+                )}
                 {far && (
                   <p style={{ color: "#b45309", margin: "8px 0 0", fontSize: 13 }}>
                     Attenzione: la data della traccia è diversa di oltre un giorno da quella del volo.
@@ -158,19 +173,21 @@ export default function GpxUploadPreview({ files, onConfirm, onCancel, label = "
             );
           })}
         </div>
-        {totalError && <p style={{ color: "var(--danger)", margin: 0, padding: "0 12px" }}>{totalError}</p>}
+        {!readOnly && totalError && <p style={{ color: "var(--danger)", margin: 0, padding: "0 12px" }}>{totalError}</p>}
         <div className="gpx-preview-foot">
           <button type="button" className="btn secondary" onClick={onCancel}>
-            Annulla
+            {readOnly ? "Chiudi" : "Annulla"}
           </button>
-          <button
-            type="button"
-            className="btn"
-            disabled={!canSave}
-            onClick={() => items && onConfirm(items.map((i) => i.file))}
-          >
-            {label}
-          </button>
+          {!readOnly && (
+            <button
+              type="button"
+              className="btn"
+              disabled={!canSave}
+              onClick={() => items && onConfirm(items.map((i) => i.file))}
+            >
+              {label}
+            </button>
+          )}
         </div>
       </div>
     </div>

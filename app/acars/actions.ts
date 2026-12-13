@@ -16,6 +16,7 @@ import {
 import { MAX_TECHNICAL_LITERS, aircraftLimit, realBurnLiters, resolveFuelPriceSnapshot, tanksLimit, fuelExpenseDescription } from "@/lib/fuel";
 import { computeCompanyCosts, isFuelExpenseEligible, validateFuelLimits } from "@/lib/flight-costs";
 import { saveGpxFiles } from "@/lib/flight-gpx";
+import { canAccessFlightMovement } from "@/lib/flight-access";
 import { createRefuelFromFormData } from "@/lib/refuel";
 import { getOnboardStatus, getHangarStatus } from "@/lib/fuel-onboard";
 
@@ -533,5 +534,32 @@ export async function deleteFlightGpx(gpxId: string): Promise<{ ok: boolean; err
     return { ok: true };
   } catch {
     return { ok: false, error: "Eliminazione non riuscita. Riprova." };
+  }
+}
+
+/** Contenuto di un file GPX per la visualizzazione (proprietario o ADMIN della partnership dell'aereo). */
+export async function getFlightGpxContent(
+  gpxId: string
+): Promise<{ ok: true; name: string; content: string } | { ok: false; error: string }> {
+  try {
+    const session = await getSessionFromCookie();
+    if (!session) return { ok: false, error: "Sessione scaduta: accedi di nuovo." };
+    const file = await prisma.flightGpxFile.findUnique({
+      where: { id: String(gpxId) },
+      select: {
+        name: true,
+        content: true,
+        flight: { select: { partnershipAircraftId: true, movement: { select: { userId: true } } } },
+      },
+    });
+    if (!file) return { ok: false, error: "File non trovato." };
+    const allowed = await canAccessFlightMovement(session.userId, {
+      userId: file.flight.movement.userId,
+      flight: { partnershipAircraftId: file.flight.partnershipAircraftId },
+    });
+    if (!allowed) return { ok: false, error: "File non trovato." };
+    return { ok: true, name: file.name, content: Buffer.from(file.content).toString("utf8") };
+  } catch {
+    return { ok: false, error: "Impossibile aprire il file. Riprova." };
   }
 }

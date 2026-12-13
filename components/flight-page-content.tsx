@@ -3,6 +3,7 @@ import { revalidatePath } from "next/cache";
 import { AppShell } from "@/components/app-shell";
 import FlightForm from "@/components/flight-form";
 import { prisma } from "@/lib/prisma";
+import { canAccessFlightMovement } from "@/lib/flight-access";
 import { saveGpxFiles, validateGpxFile } from "@/lib/flight-gpx";
 import { requireUser } from "@/lib/require-user";
 import {
@@ -61,25 +62,7 @@ export default async function FlightPageContent(
       include: { flight: { include: { gpxFiles: { select: { id: true, name: true, size: true } }, acarsSession: true } } }
     });
     if (m && m.type === "FLIGHT") {
-      let isAuthorized = m.userId === user.id;
-      if (!isAuthorized && m.flight?.partnershipAircraftId) {
-        const aircraft = await prisma.partnershipAircraft.findUnique({
-          where: { id: m.flight.partnershipAircraftId },
-          include: {
-            partnership: {
-              include: {
-                members: true
-              }
-            }
-          }
-        });
-        if (aircraft) {
-          const member = aircraft.partnership.members.find(mem => mem.userId === user.id);
-          if (member && member.role === "ADMIN") {
-            isAuthorized = true;
-          }
-        }
-      }
+      const isAuthorized = await canAccessFlightMovement(user.id, m);
 
       if (isAuthorized) {
         movementToEdit = m;
