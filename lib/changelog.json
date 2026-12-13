@@ -24,9 +24,14 @@
         "subject": "Anteprima GPX con la rotta nel verso giusto"
       },
       {
-        "hash": "6adf5e8",
+        "hash": "74b14dd",
         "date": "2026-12-13",
         "subject": "Etichette GPX dai punti reali della traccia"
+      },
+      {
+        "hash": "9f1f43f",
+        "date": "2026-12-13",
+        "subject": "Etichette dei luoghi disattivate nell'anteprima GPX"
       }
     ]
   },

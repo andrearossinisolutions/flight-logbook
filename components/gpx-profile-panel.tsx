@@ -28,6 +28,8 @@ function niceStep(rangeFt: number, targetTicks: number): number {
   return 10000;
 }
 
+const SHOW_ENDPOINT_LABELS: boolean = false;
+
 export default function GpxProfilePanel({ details, label, dep, arr, onHoverIndex, onClose, hideClose = false, interactive = true }: GpxProfilePanelProps) {
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const [height, setHeight] = useState(0);
@@ -209,7 +211,8 @@ export default function GpxProfilePanel({ details, label, dep, arr, onHoverIndex
           </text>
           <path d={areaPath} fill="rgba(29, 78, 137, 0.25)" stroke="none" />
           <path d={linePath} fill="none" stroke="#1d4e89" strokeWidth={2} strokeLinejoin="round" />
-          {dep && arr && (
+          {/* Etichette dep/arr disattivate temporaneamente (cambia SHOW_ENDPOINT_LABELS per ripristinarle) */}
+          {SHOW_ENDPOINT_LABELS && dep && arr && (
             <>
               <MarkerLabel x={xOf(details[chart.valid[0]].d)} y={yOf(details[chart.valid[0]].ele! * M_TO_FT)} text={dep} anchor="start" />
               <MarkerLabel

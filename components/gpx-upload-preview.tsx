@@ -37,6 +37,9 @@ interface Props {
   existing?: { name: string; size: number }[];
 }
 
+// Nomi partenza/arrivo (geocoding) disattivati temporaneamente: nessuna chiamata di rete, niente coppia nel titolo
+const ENDPOINT_NAMES_ENABLED: boolean = false;
+
 const noop = () => {};
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -55,7 +58,7 @@ export default function GpxUploadPreview({ files, onConfirm, onCancel, label = "
   const [names, setNames] = useState<[string, string][] | null | undefined>(undefined);
 
   useEffect(() => {
-    if (!dep || !arr) {
+    if (!ENDPOINT_NAMES_ENABLED || !dep || !arr) {
       setCoords(null);
       return;
     }
@@ -76,6 +79,10 @@ export default function GpxUploadPreview({ files, onConfirm, onCancel, label = "
 
   const stopsKey = (stops ?? []).join("|");
   useEffect(() => {
+    if (!ENDPOINT_NAMES_ENABLED) {
+      setNames(null);
+      return;
+    }
     setNames(undefined);
     if (!items) return;
     const idx = items.map((it, i) => (it.info ? i : -1)).filter((i) => i >= 0).slice(0, 10);
@@ -112,7 +119,7 @@ export default function GpxUploadPreview({ files, onConfirm, onCancel, label = "
 
   // Nomi per file; null finché la risposta non è arrivata (ripiego sul verso dep/arr se non disponibili)
   const pairs: ({ dep: string; arr: string } | null)[] | null = (() => {
-    if (!items) return null;
+    if (!ENDPOINT_NAMES_ENABLED || !items) return null;
     if (names === undefined) return null;
     if (names) return items.map((it, i) => (it.info && names[i]?.[0] ? { dep: names[i][0], arr: names[i][1] } : null));
     if (!dep || !arr || coords === undefined) return null;
