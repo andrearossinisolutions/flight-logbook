@@ -2,7 +2,7 @@
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { formatGpxDateAndClock } from "@/lib/gpx";
-import type { MapGpxPointInfo } from "./flight-map-inner";
+import type { MapGpxPointInfo } from "@/lib/gpx";
 
 interface GpxProfilePanelProps {
   details: MapGpxPointInfo[];
@@ -12,6 +12,8 @@ interface GpxProfilePanelProps {
   arr?: string;
   onHoverIndex: (index: number | null) => void;
   onClose: () => void;
+  /** Nasconde la X di chiusura (uso in anteprima, dove il pannello non si chiude) */
+  hideClose?: boolean;
 }
 
 const M_TO_NM = 1 / 1852;
@@ -24,7 +26,7 @@ function niceStep(rangeFt: number, targetTicks: number): number {
   return 10000;
 }
 
-export default function GpxProfilePanel({ details, label, dep, arr, onHoverIndex, onClose }: GpxProfilePanelProps) {
+export default function GpxProfilePanel({ details, label, dep, arr, onHoverIndex, onClose, hideClose = false }: GpxProfilePanelProps) {
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const [height, setHeight] = useState(0);
   const [width, setWidth] = useState<number | null>(null);
@@ -244,6 +246,7 @@ export default function GpxProfilePanel({ details, label, dep, arr, onHoverIndex
         </svg>
       )}
       </div>
+      {!hideClose && (
       <button
         type="button"
         onClick={onClose}
@@ -280,6 +283,7 @@ export default function GpxProfilePanel({ details, label, dep, arr, onHoverIndex
           X
         </span>
       </button>
+      )}
     </div>
   );
 }

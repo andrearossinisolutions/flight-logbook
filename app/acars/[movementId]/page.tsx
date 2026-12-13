@@ -73,6 +73,7 @@ export default async function AcarsPage({ params }: { params: Promise<{ movement
         enRoutePricePaid: session?.enRoutePricePaid ?? null,
       }}
       isCompany={!!aircraft}
+      isWorkshop={flight.isWorkshop}
       tankCapacityLiters={aircraft?.tankCapacityLiters ?? null}
       hangarCapacityLiters={aircraft?.hangarCapacityLiters ?? null}
       priceNeeded={!!aircraft && aircraft.partnership.disableSharedFund && !flight.isWorkshop}

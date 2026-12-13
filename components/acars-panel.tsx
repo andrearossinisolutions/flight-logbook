@@ -14,6 +14,7 @@ import {
   setTime,
   type FinalizeResult,
 } from "@/app/acars/actions";
+import AcarsGpxBlock from "@/components/acars-gpx-block";
 import { AcarsKeypad } from "@/components/acars-keypad";
 import { AcarsSheet, type SheetField } from "@/components/acars-sheet";
 import { canConfirm, checkTimes, phaseOf, splitHobbs, type AcarsData, type TimeKind } from "@/lib/acars-states";
@@ -32,6 +33,7 @@ type Props = {
   serverNowIso: string;
   initialData: AcarsData;
   isCompany: boolean;
+  isWorkshop: boolean;
   tankCapacityLiters: number | null;
   hangarCapacityLiters: number | null;
   priceNeeded: boolean;
@@ -371,6 +373,10 @@ export function AcarsPanel(props: Props) {
     }
   };
 
+  const gpxBlock = props.isWorkshop ? null : (
+    <AcarsGpxBlock movementId={movementId} flightDateIso={props.flightDateIso} dep={props.takeoffPlace} arr={props.arrivalPlace} />
+  );
+
   const doFinalize = () => {
     if (!confirmArmed) {
       setConfirmArmed(true);
@@ -506,6 +512,7 @@ export function AcarsPanel(props: Props) {
           <div className="acars-done">
             <strong>Volo chiuso.</strong>
             <Link href="/logbook" className="acars-link">Vai al logbook</Link>
+            {gpxBlock}
           </div>
         ) : summary ? (
           <div className="acars-summary">
@@ -537,6 +544,9 @@ export function AcarsPanel(props: Props) {
                 Il volo resta pianificato: {finalResult.reasons.join(" ")}{" "}
                 <Link href={finalResult.flightEditHref as never} className="acars-link">Completa dal logbook</Link>
               </div>
+            ) : null}
+            {finalResult?.ok && !finalResult.confirmed ? (
+              gpxBlock
             ) : !confirmCheck.ok ? (
               <div className="acars-warning">
                 Non si può ancora confermare: {confirmCheck.reasons.join(" ")} Se chiudi ora il volo resta pianificato e si completa dal logbook.

@@ -1,6 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import { getCoordinatesFromName, ITALIAN_AIRPORTS, PLACE_TO_METAR } from "@/lib/weather";
-import { parseGpxTrackPoints, downsamplePoints, cumulativeDistancesMeters, haversineMeters } from "@/lib/gpx";
+import { parseGpxTrackPoints, downsamplePoints, buildGpxDetailsFromPoints, haversineMeters } from "@/lib/gpx";
 import type { MapPoint, MapRoute, MapGpxTrack } from "@/components/flight-map-inner";
 
 export interface MapDataOptions {
@@ -238,7 +238,7 @@ export async function buildMapData(userId: string, options: MapDataOptions) {
         if (includeGpxDetails) {
           // Distanza cumulata sui punti completi, poi campionamento degli indici
           // (path e details restano allineati e la distanza totale non si accorcia).
-          const cum = cumulativeDistancesMeters(pts);
+          const built = buildGpxDetailsFromPoints(pts)!;
           // Tracce di ritorno: se inizio e fine della traccia sono più vicini a
           // arrivo e partenza che a partenza e arrivo, i nomi vanno invertiti.
           let trackDep = showEndpoints ? dep : null;
@@ -255,18 +255,9 @@ export async function buildMapData(userId: string, options: MapDataOptions) {
             if (reversed < straight) [trackDep, trackArr] = [trackArr, trackDep];
           }
           const trackLabel = trackDep && trackArr ? `${dateStr} · ${trackDep} → ${trackArr}` : null;
-          const idx = downsamplePoints(
-            pts.map((_, i) => i),
-            400
-          );
           gpxTracks.push({
-            path: idx.map((i) => [pts[i].lat, pts[i].lon] as [number, number]),
-            details: idx.map((i) => ({
-              t: pts[i].time ? pts[i].time!.getTime() : null,
-              ele: pts[i].ele,
-              gs: pts[i].speed,
-              d: cum[i],
-            })),
+            path: built.path,
+            details: built.details,
             isDraft: m.isDraft,
             ...(trackLabel ? { label: trackLabel } : {}),
             ...(trackDep && trackArr ? { dep: trackDep, arr: trackArr } : {}),

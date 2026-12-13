@@ -144,3 +144,67 @@ export function formatGpxTime(t: number): string {
   const get = (type: string) => parts.find((x) => x.type === type)?.value ?? "";
   return `${get("day")}/${get("month")} ${get("hour")}:${get("minute")}`;
 }
+
+export interface MapGpxPointInfo {
+  /** Istante in ms epoch UTC, null se assente */
+  t: number | null;
+  /** Quota in metri, null se assente */
+  ele: number | null;
+  /** Ground speed in m/s, null se assente */
+  gs: number | null;
+  /** Distanza cumulata dall'inizio della traccia in metri (solo mappa interattiva) */
+  d: number;
+}
+
+export interface GpxDetails {
+  path: [number, number][];
+  details: MapGpxPointInfo[];
+  pointCount: number;
+  /** Primo e ultimo istante con orario (ms epoch UTC), null se il file non ha orari */
+  start: number | null;
+  end: number | null;
+  durationMs: number | null;
+  distanceM: number;
+  first: { lat: number; lon: number };
+  last: { lat: number; lon: number };
+  hasElevation: boolean;
+}
+
+/** Traccia campionata (path + dettagli allineati) e statistiche di un file GPX; null se non ha punti. */
+export function buildGpxDetails(text: string, maxPoints = 400): GpxDetails | null {
+  return buildGpxDetailsFromPoints(parseGpxTrackPoints(text), maxPoints);
+}
+
+export function buildGpxDetailsFromPoints(pts: GpxTrackPoint[], maxPoints = 400): GpxDetails | null {
+  if (pts.length === 0) return null;
+  const cum = cumulativeDistancesMeters(pts);
+  const idx = downsamplePoints(
+    pts.map((_, i) => i),
+    maxPoints
+  );
+  let start: number | null = null;
+  let end: number | null = null;
+  for (const p of pts) {
+    if (!p.time) continue;
+    const t = p.time.getTime();
+    if (start === null || t < start) start = t;
+    if (end === null || t > end) end = t;
+  }
+  return {
+    path: idx.map((i) => [pts[i].lat, pts[i].lon] as [number, number]),
+    details: idx.map((i) => ({
+      t: pts[i].time ? pts[i].time!.getTime() : null,
+      ele: pts[i].ele,
+      gs: pts[i].speed,
+      d: cum[i],
+    })),
+    pointCount: pts.length,
+    start,
+    end,
+    durationMs: start !== null && end !== null ? end - start : null,
+    distanceM: cum[cum.length - 1],
+    first: { lat: pts[0].lat, lon: pts[0].lon },
+    last: { lat: pts[pts.length - 1].lat, lon: pts[pts.length - 1].lon },
+    hasElevation: pts.some((p) => p.ele !== null),
+  };
+}

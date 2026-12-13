@@ -1,0 +1,178 @@
+"use client";
+
+import { useEffect, useMemo, useState } from "react";
+import { buildGpxDetails, formatGpxTime, type GpxDetails } from "@/lib/gpx";
+import { MAX_GPX_FILE_BYTES, gpxTotalSizeError } from "@/lib/flight-gpx";
+import GpxProfilePanel from "./gpx-profile-panel";
+import GpxPreviewMap from "./gpx-preview-map";
+
+interface Item {
+  file: File;
+  info: GpxDetails | null;
+  error: string | null;
+}
+
+interface Props {
+  files: File[];
+  /** Chiamata con i file rimasti (quelli non tolti dall'utente) */
+  onConfirm: (files: File[]) => void;
+  onCancel: () => void;
+  /** Etichetta del bottone di conferma (default "Salva tutti") */
+  label?: string;
+  dep?: string;
+  arr?: string;
+  /** Data del volo: se la traccia è più lontana di 1 giorno compare un avviso (non bloccante) */
+  flightDate?: Date | string | null;
+}
+
+const noop = () => {};
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+function fmtDuration(ms: number): string {
+  const min = Math.round(ms / 60000);
+  return `${Math.floor(min / 60)} h ${String(min % 60).padStart(2, "0")} min`;
+}
+
+export default function GpxUploadPreview({ files, onConfirm, onCancel, label = "Salva tutti", dep, arr, flightDate }: Props) {
+  const [items, setItems] = useState<Item[] | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      const out: Item[] = [];
+      for (const file of files) {
+        if (!/\.gpx$/i.test(file.name)) {
+          out.push({ file, info: null, error: "Non è un file .gpx." });
+          continue;
+        }
+        if (file.size > MAX_GPX_FILE_BYTES) {
+          out.push({ file, info: null, error: `File troppo grande (massimo ${MAX_GPX_FILE_BYTES / (1024 * 1024)} MB).` });
+          continue;
+        }
+        try {
+          const info = buildGpxDetails(await file.text());
+          out.push(info ? { file, info, error: null } : { file, info: null, error: "Nessun punto con coordinate: file non salvabile." });
+        } catch {
+          out.push({ file, info: null, error: "Impossibile leggere il file." });
+        }
+      }
+      if (!cancelled) setItems(out);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [files]);
+
+  const refTime = useMemo(() => {
+    if (!flightDate) return null;
+    const t = new Date(flightDate).getTime();
+    return Number.isNaN(t) ? null : t;
+  }, [flightDate]);
+
+  function remove(index: number) {
+    setItems((cur) => (cur ? cur.filter((_, i) => i !== index) : cur));
+  }
+
+  const hasError = !!items?.some((i) => i.error);
+  const totalError = items ? gpxTotalSizeError(items.map((i) => i.file)) : null;
+  const canSave = !!items && items.length > 0 && !hasError && !totalError;
+
+  return (
+    <div
+      className="gpx-preview-overlay"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Anteprima tracce GPX"
+    >
+      <style>{`
+        .gpx-preview-overlay {
+          position: fixed; inset: 0; z-index: 80; background: rgba(20, 32, 51, 0.55);
+          display: flex; align-items: stretch; justify-content: center;
+        }
+        .gpx-preview-sheet {
+          width: 100%; max-width: 900px; background: var(--bg, #fff);
+          display: flex; flex-direction: column; height: 100vh; height: 100dvh;
+        }
+        @media (min-width: 900px) {
+          .gpx-preview-overlay { align-items: center; }
+          .gpx-preview-sheet { height: auto; max-height: 92dvh; border-radius: 14px; }
+        }
+        .gpx-preview-body { flex: 1; min-height: 0; overflow-y: auto; padding: 12px; display: flex; flex-direction: column; gap: 14px; }
+        .gpx-preview-foot {
+          display: flex; gap: 10px; padding: 12px 12px calc(12px + env(safe-area-inset-bottom, 0px));
+          border-top: 1px solid var(--border); flex-wrap: wrap;
+        }
+        .gpx-preview-foot button { flex: 1; min-height: 52px; font-size: 1.05rem; }
+        .gpx-preview-sheet .gpx-profile-panel { --gpx-pad: 0px; --gpx-chart-h: 170px; }
+      `}</style>
+      <div className="gpx-preview-sheet">
+        <div style={{ padding: "calc(12px + env(safe-area-inset-top, 0px)) 12px 0" }}>
+          <h3 style={{ margin: 0 }}>Anteprima GPX{dep && arr ? ` · ${dep} → ${arr}` : ""}</h3>
+          <p className="muted" style={{ margin: "4px 0 0", fontSize: 13 }}>
+            Controlla le tracce prima di salvarle. Finché non confermi non viene scritto nulla.
+          </p>
+        </div>
+        <div className="gpx-preview-body">
+          {!items && <p className="muted">Lettura dei file in corso...</p>}
+          {items && items.length === 0 && <p className="muted">Nessun file rimasto.</p>}
+          {items?.map((it, i) => {
+            const info = it.info;
+            const far =
+              info && info.start !== null && refTime !== null && Math.abs(info.start - refTime) > DAY_MS;
+            return (
+              <div key={`${it.file.name}-${i}`} className="card" style={{ margin: 0 }}>
+                <div style={{ display: "flex", gap: 8, alignItems: "flex-start", justifyContent: "space-between", flexWrap: "wrap" }}>
+                  <div style={{ minWidth: 0 }}>
+                    <strong style={{ wordBreak: "break-all" }}>{it.file.name}</strong>
+                    {info && (
+                      <div className="muted" style={{ fontSize: 13 }}>
+                        {info.start !== null ? formatGpxTime(info.start) : "data non presente"}
+                        {info.durationMs !== null ? ` · ${fmtDuration(info.durationMs)}` : ""}
+                        {` · ${(info.distanceM / 1852).toLocaleString("it-IT", { maximumFractionDigits: 1 })} nm`}
+                      </div>
+                    )}
+                  </div>
+                  <button type="button" className="btn secondary" style={{ minHeight: 44 }} onClick={() => remove(i)}>
+                    Togli questo file
+                  </button>
+                </div>
+                {it.error && <p style={{ color: "var(--danger)", margin: "8px 0 0" }}>{it.error}</p>}
+                {far && (
+                  <p style={{ color: "#b45309", margin: "8px 0 0", fontSize: 13 }}>
+                    Attenzione: la data della traccia è diversa di oltre un giorno da quella del volo.
+                  </p>
+                )}
+                {info && (
+                  <div style={{ display: "flex", flexDirection: "column", gap: 10, marginTop: 10 }}>
+                    <GpxPreviewMap path={info.path} first={info.first} last={info.last} />
+                    {info.hasElevation ? (
+                      <GpxProfilePanel details={info.details} dep={dep} arr={arr} onHoverIndex={noop} onClose={noop} hideClose />
+                    ) : (
+                      <p className="muted" style={{ margin: 0, fontSize: 13 }}>
+                        Il file non contiene le quote: niente profilo, ma si può salvare.
+                      </p>
+                    )}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+        {totalError && <p style={{ color: "var(--danger)", margin: 0, padding: "0 12px" }}>{totalError}</p>}
+        <div className="gpx-preview-foot">
+          <button type="button" className="btn secondary" onClick={onCancel}>
+            Annulla
+          </button>
+          <button
+            type="button"
+            className="btn"
+            disabled={!canSave}
+            onClick={() => items && onConfirm(items.map((i) => i.file))}
+          >
+            {label}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}

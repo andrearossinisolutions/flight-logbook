@@ -1,7 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { formatGpxTime } from "@/lib/gpx";
+import { formatGpxTime, type MapGpxPointInfo } from "@/lib/gpx";
+export type { MapGpxPointInfo };
 import GpxProfilePanel from "./gpx-profile-panel";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
@@ -28,17 +29,6 @@ export interface MapRoute {
   count: number;
   draftCount?: number;
   isDraft?: boolean;
-}
-
-export interface MapGpxPointInfo {
-  /** Istante in ms epoch UTC, null se assente */
-  t: number | null;
-  /** Quota in metri, null se assente */
-  ele: number | null;
-  /** Ground speed in m/s, null se assente */
-  gs: number | null;
-  /** Distanza cumulata dall'inizio della traccia in metri (solo mappa interattiva) */
-  d: number;
 }
 
 export interface MapGpxTrack {

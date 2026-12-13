@@ -3,6 +3,7 @@ import { revalidatePath } from "next/cache";
 import { AppShell } from "@/components/app-shell";
 import FlightForm from "@/components/flight-form";
 import { prisma } from "@/lib/prisma";
+import { saveGpxFiles, validateGpxFile } from "@/lib/flight-gpx";
 import { requireUser } from "@/lib/require-user";
 import {
   buildFlightInitialValues,
@@ -57,7 +58,7 @@ export default async function FlightPageContent(
   if (props.mode === "edit") {
     const m = await prisma.movement.findUnique({
       where: { id: props.movementId },
-      include: { flight: { include: { gpxFiles: { select: { id: true, name: true } }, acarsSession: true } } }
+      include: { flight: { include: { gpxFiles: { select: { id: true, name: true, size: true } }, acarsSession: true } } }
     });
     if (m && m.type === "FLIGHT") {
       let isAuthorized = m.userId === user.id;
@@ -262,6 +263,11 @@ export default async function FlightPageContent(
     const isWorkshop = parsed.isWorkshop && !!partnershipAircraft;
     // Volo officina: niente tracce GPX.
     const gpxFiles = isWorkshop ? [] : uploadedGpxFiles;
+    // Validazione prima di ogni scrittura: un GPX non valido non deve far fallire la transazione a metà.
+    for (const f of gpxFiles) {
+      const gpxError = await validateGpxFile(f);
+      if (gpxError) throw new Error(gpxError);
+    }
     const flightPlaces = isWorkshop
       ? {
           arrivalPlace: parsed.takeoffPlace,
@@ -469,18 +475,7 @@ export default async function FlightPageContent(
 
         await syncFuelExpense(tx, flight.id, ownerUserId);
 
-        for (const file of gpxFiles) {
-          const content = Buffer.from(await file.arrayBuffer());
-          await tx.flightGpxFile.create({
-            data: {
-              flightId: flight.id,
-              name: file.name,
-              contentType: file.type || "application/gpx+xml",
-              size: content.byteLength,
-              content,
-            },
-          });
-        }
+        await saveGpxFiles(tx, flight.id, gpxFiles);
       });
     } else {
       const movementId = String(formData.get("movementId") ?? "");
@@ -600,18 +595,7 @@ export default async function FlightPageContent(
           },
         });
 
-        for (const file of gpxFiles) {
-          const content = Buffer.from(await file.arrayBuffer());
-          await tx.flightGpxFile.create({
-            data: {
-              flightId: dbMovement.flight!.id,
-              name: file.name,
-              contentType: file.type || "application/gpx+xml",
-              size: content.byteLength,
-              content,
-            },
-          });
-        }
+        await saveGpxFiles(tx, dbMovement.flight!.id, gpxFiles);
       });
     }
 
@@ -790,6 +774,7 @@ export default async function FlightPageContent(
         visitedPlaces={visitedPlaces}
         backTo={props.backTo}
         existingGpxFiles={movementToEdit?.flight?.gpxFiles ?? []}
+        canDeleteGpx={movementToEdit ? movementToEdit.userId === user.id : false}
       />
     </AppShell>
   );

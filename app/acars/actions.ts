@@ -15,6 +15,7 @@ import {
 } from "@/lib/acars-states";
 import { MAX_TECHNICAL_LITERS, aircraftLimit, realBurnLiters, resolveFuelPriceSnapshot, tanksLimit, fuelExpenseDescription } from "@/lib/fuel";
 import { computeCompanyCosts, isFuelExpenseEligible, validateFuelLimits } from "@/lib/flight-costs";
+import { saveGpxFiles } from "@/lib/flight-gpx";
 import { createRefuelFromFormData } from "@/lib/refuel";
 import { getOnboardStatus, getHangarStatus } from "@/lib/fuel-onboard";
 
@@ -482,4 +483,55 @@ export async function dismissAcars(movementId: string): Promise<{ ok: boolean }>
     update: { dismissedAt: new Date() },
   });
   return { ok: true };
+}
+
+export type GpxFileInfo = { id: string; name: string; size: number };
+
+/** Aggiunge file GPX a un volo del proprietario (anche già confermato; non ai voli officina). */
+export async function uploadFlightGpx(
+  movementId: string,
+  formData: FormData
+): Promise<{ ok: true; files: GpxFileInfo[] } | { ok: false; error: string }> {
+  try {
+    const session = await getSessionFromCookie();
+    if (!session) return { ok: false, error: "Sessione scaduta: accedi di nuovo." };
+    const movement = await prisma.movement.findFirst({
+      where: { id: String(movementId), userId: session.userId, type: "FLIGHT" },
+      include: { flight: { select: { id: true, isWorkshop: true } } },
+    });
+    if (!movement || !movement.flight) return { ok: false, error: "Volo non trovato." };
+    if (movement.flight.isWorkshop) return { ok: false, error: "I voli officina non hanno tracce GPX." };
+    const files = formData
+      .getAll("gpxFiles")
+      .filter((f): f is File => f instanceof File && f.size > 0);
+    if (files.length === 0) return { ok: false, error: "Nessun file selezionato." };
+    const saved = await prisma.$transaction((tx) => saveGpxFiles(tx, movement.flight!.id, files));
+    revalidatePath("/map");
+    revalidatePath("/logbook");
+    return { ok: true, files: saved };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : "Salvataggio del GPX non riuscito. Riprova." };
+  }
+}
+
+/** Elimina un file GPX (solo se il volo è del proprietario). */
+export async function deleteFlightGpx(gpxId: string): Promise<{ ok: boolean; error?: string }> {
+  try {
+    const session = await getSessionFromCookie();
+    if (!session) return { ok: false, error: "Sessione scaduta: accedi di nuovo." };
+    const target = await prisma.flightGpxFile.findFirst({
+      where: { id: String(gpxId), flight: { movement: { userId: session.userId } } },
+      select: { flight: { select: { movementId: true } } },
+    });
+    if (!target) return { ok: false, error: "File non trovato." };
+    await prisma.flightGpxFile.deleteMany({
+      where: { id: String(gpxId), flight: { movement: { userId: session.userId } } },
+    });
+    revalidatePath("/map");
+    revalidatePath("/logbook");
+    revalidatePath(`/edit-flight/${target.flight.movementId}`);
+    return { ok: true };
+  } catch {
+    return { ok: false, error: "Eliminazione non riuscita. Riprova." };
+  }
 }

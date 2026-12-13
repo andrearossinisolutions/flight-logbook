@@ -1,12 +1,173 @@
 [
   {
-    "version": "2.0.0-rc.2",
-    "date": "2026-12-11",
+    "version": "2.0.0-rc.3",
+    "date": "2026-12-13",
     "commits": [
       {
-        "hash": "afa5455",
+        "hash": "c2da7be",
+        "date": "2026-12-13",
+        "subject": "Caricamento GPX con anteprima a fine volo ACARS ed eliminazione dei GPX"
+      }
+    ]
+  },
+  {
+    "version": "2.0.0-rc.2",
+    "date": "2026-12-13",
+    "commits": [
+      {
+        "hash": "2ac6e21",
         "date": "2026-12-11",
         "subject": "Added carburetor icing risk to the weather briefing and emails"
+      },
+      {
+        "hash": "91e3d08",
+        "date": "2026-12-11",
+        "subject": "Added a carburetor icing timeline to the weekend weather and its email"
+      },
+      {
+        "hash": "576982e",
+        "date": "2026-12-11",
+        "subject": "Polished the carburetor icing display and removed its disclaimer"
+      },
+      {
+        "hash": "16c8b0f",
+        "date": "2026-12-11",
+        "subject": "Replaced the weekend visibility and icing timelines with a single hourly conditions bar"
+      },
+      {
+        "hash": "859b6ad",
+        "date": "2026-12-11",
+        "subject": "Added a per-band detail panel to the weekend conditions bar"
+      },
+      {
+        "hash": "b69e41e",
+        "date": "2026-12-12",
+        "subject": "Reorganized the weather detail into per-band tables"
+      },
+      {
+        "hash": "386d09b",
+        "date": "2026-12-12",
+        "subject": "Shortened the visibility reasons to the km thresholds"
+      },
+      {
+        "hash": "f9a1b90",
+        "date": "2026-12-12",
+        "subject": "Capped the carb icing weight at orange in the weather bands"
+      },
+      {
+        "hash": "66fa494",
+        "date": "2026-12-12",
+        "subject": "Simplified the weather detail table to three columns"
+      },
+      {
+        "hash": "c4740c6",
+        "date": "2026-12-12",
+        "subject": "Made the weather detail table more compact"
+      },
+      {
+        "hash": "0b4612b",
+        "date": "2026-12-12",
+        "subject": "Replaced the best windows line with a risks title"
+      },
+      {
+        "hash": "704a936",
+        "date": "2026-12-12",
+        "subject": "Moved the carb icing label inside the detail table cell"
+      },
+      {
+        "hash": "8e28671",
+        "date": "2026-12-12",
+        "subject": "Tidied the weather detail titles and added a bold legend"
+      },
+      {
+        "hash": "b351bf1",
+        "date": "2026-12-12",
+        "subject": "Used compact hours in the weather band headers"
+      },
+      {
+        "hash": "22e888b",
+        "date": "2026-12-12",
+        "subject": "Renamed the briefing menu entry to Brief. Meteo"
+      },
+      {
+        "hash": "13f9905",
+        "date": "2026-12-12",
+        "subject": "Added precipitation to the hourly weather bands"
+      },
+      {
+        "hash": "e4ff6b2",
+        "date": "2026-12-12",
+        "subject": "Spelled out the risk labels in the detail table"
+      },
+      {
+        "hash": "dbd2133",
+        "date": "2026-12-12",
+        "subject": "Lowercased the risk levels in the detail table"
+      },
+      {
+        "hash": "2c97ba3",
+        "date": "2026-12-12",
+        "subject": "Showed trace precipitation as under 0.1 mm"
+      },
+      {
+        "hash": "0d69640",
+        "date": "2026-12-12",
+        "subject": "Showed the precipitation probability next to the millimeters"
+      },
+      {
+        "hash": "323e4f9",
+        "date": "2026-12-12",
+        "subject": "Added a temporary diagnostic log for the hourly precipitation"
+      },
+      {
+        "hash": "4d2fe44",
+        "date": "2026-12-12",
+        "subject": "Revert \"Added a temporary diagnostic log for the hourly precipitation\""
+      },
+      {
+        "hash": "9e783cb",
+        "date": "2026-12-12",
+        "subject": "Stato giornaliero calcolato dalle fasce 07-19, vento come parametro orario"
+      },
+      {
+        "hash": "106a9b4",
+        "date": "2026-12-12",
+        "subject": "Titolo meteo, temperature e precipitazioni calcolati sulle fasce 07-19"
+      },
+      {
+        "hash": "5fa909f",
+        "date": "2026-12-12",
+        "subject": "Dintorni: tre fasce giornaliere colorate sotto il titolo meteo"
+      },
+      {
+        "hash": "665439a",
+        "date": "2026-12-12",
+        "subject": "Dintorni: pericoli rilevati sotto l'indice VFR"
+      },
+      {
+        "hash": "7396c62",
+        "date": "2026-12-13",
+        "subject": "Dintorni: giorni passati nascosti, motivo a capo, intestazione senza sbordo"
+      },
+      {
+        "hash": "ab1c23e",
+        "date": "2026-12-13",
+        "subject": "Dintorni: intestazione dei giorni alla dimensione originale"
+      },
+      {
+        "hash": "e81d778",
+        "date": "2026-12-13",
+        "subject": "Dintorni: pallino sull'indice VFR e avviso davanti al pericolo"
+      },
+      {
+        "hash": "9a2e38d",
+        "date": "2026-12-13",
+        "subject": "Motivo del giorno: pericolo più grave con ore, poi il più frequente"
+      },
+      {
+        "hash": "5da8ba3",
+        "date": "2026-12-13",
+        "subject": "Dintorni: direzione dal campo base accanto alla distanza"
       }
     ]
   },

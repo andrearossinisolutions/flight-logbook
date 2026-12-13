@@ -11,7 +11,10 @@ import {
 } from "@/lib/utils";
 import { useMemo, useState, useEffect, useRef, type ChangeEvent } from "react";
 import type { FlightFormValues } from "@/lib/flight-form";
-import { extractGpxTimeRange } from "@/lib/gpx";
+import { extractGpxTimeRange, parseGpxTrackPoints } from "@/lib/gpx";
+import { gpxTotalSizeError, MAX_GPX_FILE_BYTES } from "@/lib/flight-gpx";
+import GpxUploadPreview from "@/components/gpx-upload-preview";
+import { deleteFlightGpx } from "@/app/acars/actions";
 import {
   MAX_TECHNICAL_LITERS,
   companyFlightCost,
@@ -61,7 +64,9 @@ type FlightFormProps = {
   }>;
   visitedPlaces?: string[];
   backTo?: string;
-  existingGpxFiles?: Array<{ id: string; name: string }>;
+  existingGpxFiles?: Array<{ id: string; name: string; size?: number }>;
+  /** Solo il proprietario del volo può eliminare i GPX già caricati */
+  canDeleteGpx?: boolean;
 };
 
 function buildInitialValues(
@@ -134,6 +139,7 @@ export default function FlightForm({
   visitedPlaces = [],
   backTo,
   existingGpxFiles = [],
+  canDeleteGpx = false,
 }: FlightFormProps) {
   const initial = buildInitialValues(initialValues);
 
@@ -203,6 +209,10 @@ export default function FlightForm({
   const [gpxFileNames, setGpxFileNames] = useState<string[]>([]);
   const [gpxError, setGpxError] = useState<string | null>(null);
   const gpxInputRef = useRef<HTMLInputElement>(null);
+  const [gpxPreviewFiles, setGpxPreviewFiles] = useState<File[] | null>(null);
+  const [existingGpx, setExistingGpx] = useState(existingGpxFiles);
+  const [gpxDeleteArmed, setGpxDeleteArmed] = useState<string | null>(null);
+  const [gpxDeleting, setGpxDeleting] = useState(false);
 
   const [tappe, setTappe] = useState<string[]>(() => {
     if (initialValues?.intermediatePlaces) {
@@ -242,8 +252,65 @@ export default function FlightForm({
   const lastFetchedRouteRef = useRef("");
   const routeFetchSeqRef = useRef(0);
 
-  async function handleGpxFilesChange(e: ChangeEvent<HTMLInputElement>) {
+  // Alla selezione si apre l'anteprima: i file restano nell'input solo dopo la conferma.
+  function handleGpxFilesChange(e: ChangeEvent<HTMLInputElement>) {
     const files = Array.from(e.target.files ?? []);
+    setGpxFileNames([]);
+    setGpxError(null);
+    if (files.length === 0) return;
+    setGpxPreviewFiles(files);
+  }
+
+  function cancelGpxPreview() {
+    setGpxPreviewFiles(null);
+    setGpxFileNames([]);
+    setGpxError(null);
+    if (gpxInputRef.current) gpxInputRef.current.value = "";
+  }
+
+  async function confirmGpxPreview(kept: File[]) {
+    setGpxPreviewFiles(null);
+    // Controllo bloccante: file non validi o troppo pesanti non arrivano all'input (il server resta rete di sicurezza).
+    let blocking: string | null = gpxTotalSizeError(kept);
+    for (const f of kept) {
+      if (blocking) break;
+      if (!/\.gpx$/i.test(f.name) || f.size > MAX_GPX_FILE_BYTES) blocking = `«${f.name}»: file non valido o troppo grande.`;
+      else if (parseGpxTrackPoints(await f.text()).length === 0) blocking = `«${f.name}»: nessun punto con coordinate.`;
+    }
+    if (blocking) {
+      if (gpxInputRef.current) gpxInputRef.current.value = "";
+      setGpxFileNames([]);
+      setGpxError(blocking);
+      return;
+    }
+    if (gpxInputRef.current) {
+      const dt = new DataTransfer();
+      kept.forEach((f) => dt.items.add(f));
+      gpxInputRef.current.files = dt.files;
+    }
+    await applyGpxFiles(kept);
+  }
+
+  async function removeExistingGpx(id: string) {
+    if (gpxDeleteArmed !== id) {
+      setGpxDeleteArmed(id);
+      window.setTimeout(() => setGpxDeleteArmed((a) => (a === id ? null : a)), 4000);
+      return;
+    }
+    setGpxDeleteArmed(null);
+    setGpxDeleting(true);
+    try {
+      const res = await deleteFlightGpx(id);
+      if (res.ok) setExistingGpx((cur) => cur.filter((f) => f.id !== id));
+      else setGpxError(res.error ?? "Eliminazione non riuscita.");
+    } catch {
+      setGpxError("Connessione assente o sessione scaduta. Riprova.");
+    } finally {
+      setGpxDeleting(false);
+    }
+  }
+
+  async function applyGpxFiles(files: File[]) {
     setGpxFileNames(files.map((f) => f.name));
     setGpxError(null);
 
@@ -966,10 +1033,43 @@ export default function FlightForm({
             {gpxError && (
               <span style={{ fontSize: 12, marginTop: 4, color: "var(--danger)" }}>{gpxError}</span>
             )}
-            {existingGpxFiles.length > 0 && (
-              <span className="muted" style={{ fontSize: 12, marginTop: 4 }}>
-                Già caricati: {existingGpxFiles.map((f) => f.name).join(", ")}
-              </span>
+            {existingGpx.length > 0 && (
+              <div style={{ marginTop: 8 }}>
+                <span className="muted" style={{ fontSize: 12 }}>
+                  Già caricati (l'eliminazione è immediata e definitiva, anche se poi non salvi il volo):
+                </span>
+                <ul style={{ listStyle: "none", margin: "6px 0 0", padding: 0, display: "flex", flexDirection: "column", gap: 6 }}>
+                  {existingGpx.map((f) => (
+                    <li key={f.id} style={{ display: "flex", gap: 8, alignItems: "center", justifyContent: "space-between", flexWrap: "wrap" }}>
+                      <span style={{ fontSize: 13, wordBreak: "break-all" }}>
+                        {f.name}
+                        {typeof f.size === "number" ? ` (${Math.max(1, Math.round(f.size / 1024))} KB)` : ""}
+                      </span>
+                      {canDeleteGpx && (
+                        <button
+                          type="button"
+                          className="btn secondary"
+                          style={{ minHeight: 44 }}
+                          disabled={gpxDeleting}
+                          onClick={() => removeExistingGpx(f.id)}
+                        >
+                          {gpxDeleteArmed === f.id ? "Tocca ancora per eliminare" : "Elimina"}
+                        </button>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            {gpxPreviewFiles && (
+              <GpxUploadPreview
+                files={gpxPreviewFiles}
+                dep={takeoffPlace.trim() || undefined}
+                arr={arrivalPlace.trim() || undefined}
+                flightDate={date || null}
+                onConfirm={confirmGpxPreview}
+                onCancel={cancelGpxPreview}
+              />
             )}
           </div>
         </div>
