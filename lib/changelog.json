@@ -9,9 +9,14 @@
         "subject": "Caricamento GPX con anteprima a fine volo ACARS ed eliminazione dei GPX"
       },
       {
-        "hash": "def44e5",
+        "hash": "60480f4",
         "date": "2026-12-13",
         "subject": "Tasto Visualizza per i GPX già caricati"
+      },
+      {
+        "hash": "6751a94",
+        "date": "2026-12-13",
+        "subject": "Anteprima GPX in modale fissa e non interattiva"
       }
     ]
   },

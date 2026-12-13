@@ -37,12 +37,13 @@ export default function GpxPreviewMap({
   last: { lat: number; lon: number };
 }) {
   return (
-    <div style={{ height: 220, width: "100%", borderRadius: 10, overflow: "hidden", display: "flex" }}>
+    <div style={{ height: 220, width: "100%", borderRadius: 10, overflow: "hidden", display: "flex", pointerEvents: "none", touchAction: "pan-y" }}>
       <FlightMapInner
         points={[endpoint("Inizio", first), endpoint("Fine", last)]}
         routes={[]}
         gpxTracks={[{ path }]}
         interactive={false}
+        frozen
         showSummary={false}
       />
     </div>

@@ -54,6 +54,8 @@ interface FlightMapProps {
   showLabels?: boolean;
   /** Quando false, nasconde il riquadro "Riepilogo" in alto a destra */
   showSummary?: boolean;
+  /** Quando true, la mappa non si muove né zooma (anteprima in modale) */
+  frozen?: boolean;
 }
 
 export default function FlightMapInner({
@@ -64,6 +66,7 @@ export default function FlightMapInner({
   interactive = true,
   showLabels = false,
   showSummary = true,
+  frozen = false,
 }: FlightMapProps) {
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<L.Map | null>(null);
@@ -178,7 +181,13 @@ export default function FlightMapInner({
     // Inizializza la mappa solo una volta
     if (!mapRef.current) {
       mapRef.current = L.map(mapContainerRef.current, {
-        zoomControl: true,
+        zoomControl: !frozen,
+        dragging: !frozen,
+        touchZoom: !frozen,
+        scrollWheelZoom: !frozen,
+        doubleClickZoom: !frozen,
+        boxZoom: !frozen,
+        keyboard: !frozen,
       });
 
       // Aggiungi i tile di OpenTopoMap (rilievi / topografica)

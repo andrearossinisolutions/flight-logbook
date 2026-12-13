@@ -14,6 +14,8 @@ interface GpxProfilePanelProps {
   onClose: () => void;
   /** Nasconde la X di chiusura (uso in anteprima, dove il pannello non si chiude) */
   hideClose?: boolean;
+  /** Se false: nessuna interazione col grafico (solo visualizzazione, lo scroll resta libero) */
+  interactive?: boolean;
 }
 
 const M_TO_NM = 1 / 1852;
@@ -26,7 +28,7 @@ function niceStep(rangeFt: number, targetTicks: number): number {
   return 10000;
 }
 
-export default function GpxProfilePanel({ details, label, dep, arr, onHoverIndex, onClose, hideClose = false }: GpxProfilePanelProps) {
+export default function GpxProfilePanel({ details, label, dep, arr, onHoverIndex, onClose, hideClose = false, interactive = true }: GpxProfilePanelProps) {
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const [height, setHeight] = useState(0);
   const [width, setWidth] = useState<number | null>(null);
@@ -165,19 +167,23 @@ export default function GpxProfilePanel({ details, label, dep, arr, onHoverIndex
         <svg
           width={w}
           height={height}
-          style={{ display: "block", touchAction: "none", cursor: "crosshair" }}
-          onPointerDown={(e) => {
-            e.currentTarget.setPointerCapture(e.pointerId);
-            handlePointer(e);
-          }}
-          onPointerMove={handlePointer}
-          onPointerLeave={(e) => {
-            if (e.pointerType === "mouse") setIndex(null);
-          }}
-          onPointerUp={(e) => {
-            if (e.pointerType !== "mouse") setIndex(null);
-          }}
-          onPointerCancel={() => setIndex(null)}
+          style={{ display: "block", touchAction: interactive ? "none" : "pan-y", cursor: interactive ? "crosshair" : "default" }}
+          {...(interactive
+            ? {
+                onPointerDown: (e: React.PointerEvent<SVGSVGElement>) => {
+                  e.currentTarget.setPointerCapture(e.pointerId);
+                  handlePointer(e);
+                },
+                onPointerMove: handlePointer,
+                onPointerLeave: (e: React.PointerEvent<SVGSVGElement>) => {
+                  if (e.pointerType === "mouse") setIndex(null);
+                },
+                onPointerUp: (e: React.PointerEvent<SVGSVGElement>) => {
+                  if (e.pointerType !== "mouse") setIndex(null);
+                },
+                onPointerCancel: () => setIndex(null),
+              }
+            : {})}
         >
           {chart.ticks.map((v) => (
             <g key={`y${v}`}>

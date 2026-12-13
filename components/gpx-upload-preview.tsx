@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { createPortal } from "react-dom";
 import { buildGpxDetails, formatGpxTime, type GpxDetails } from "@/lib/gpx";
 import { MAX_GPX_FILE_BYTES, gpxTotalSizeError } from "@/lib/flight-gpx";
 import GpxProfilePanel from "./gpx-profile-panel";
@@ -77,11 +78,26 @@ export default function GpxUploadPreview({ files, onConfirm, onCancel, label = "
     setItems((cur) => (cur ? cur.filter((_, i) => i !== index) : cur));
   }
 
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => setMounted(true), []);
+
+  // Blocca lo scroll della pagina sotto finché l'anteprima è aperta
+  useEffect(() => {
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = prev;
+    };
+  }, []);
+
   const hasError = !!items?.some((i) => i.error);
   const totalError = items ? gpxTotalSizeError(items.map((i) => i.file)) : null;
   const canSave = !!items && items.length > 0 && !hasError && !totalError;
 
-  return (
+  if (!mounted) return null;
+
+  // Portale su body: .app-shell-content ha un transform (animazione) che rompe position: fixed
+  return createPortal(
     <div
       className="gpx-preview-overlay"
       role="dialog"
@@ -90,7 +106,7 @@ export default function GpxUploadPreview({ files, onConfirm, onCancel, label = "
     >
       <style>{`
         .gpx-preview-overlay {
-          position: fixed; inset: 0; z-index: 80; background: rgba(20, 32, 51, 0.55);
+          position: fixed; inset: 0; z-index: 110; background: rgba(20, 32, 51, 0.55);
           display: flex; align-items: stretch; justify-content: center;
         }
         .gpx-preview-sheet {
@@ -101,7 +117,7 @@ export default function GpxUploadPreview({ files, onConfirm, onCancel, label = "
           .gpx-preview-overlay { align-items: center; }
           .gpx-preview-sheet { height: auto; max-height: 92dvh; border-radius: 14px; }
         }
-        .gpx-preview-body { flex: 1; min-height: 0; overflow-y: auto; padding: 12px; display: flex; flex-direction: column; gap: 14px; }
+        .gpx-preview-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 12px; display: flex; flex-direction: column; gap: 14px; }
         .gpx-preview-foot {
           display: flex; gap: 10px; padding: 12px 12px calc(12px + env(safe-area-inset-bottom, 0px));
           border-top: 1px solid var(--border); flex-wrap: wrap;
@@ -161,7 +177,7 @@ export default function GpxUploadPreview({ files, onConfirm, onCancel, label = "
                   <div style={{ display: "flex", flexDirection: "column", gap: 10, marginTop: 10 }}>
                     <GpxPreviewMap path={info.path} first={info.first} last={info.last} />
                     {info.hasElevation ? (
-                      <GpxProfilePanel details={info.details} dep={dep} arr={arr} onHoverIndex={noop} onClose={noop} hideClose />
+                      <GpxProfilePanel details={info.details} dep={dep} arr={arr} onHoverIndex={noop} onClose={noop} hideClose interactive={false} />
                     ) : (
                       <p className="muted" style={{ margin: 0, fontSize: 13 }}>
                         Il file non contiene le quote: niente profilo, ma si può salvare.
@@ -190,6 +206,7 @@ export default function GpxUploadPreview({ files, onConfirm, onCancel, label = "
           )}
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
