@@ -152,8 +152,8 @@ function NearbyDayCell({ day }: { day: { weatherEmoji?: string; weatherText?: st
   const reasons = (day.vfrReasons || "").replace(/⚠️?/g, "").trim();
   const showReasons = reasons && reasons !== "Nessuna criticità" ? reasons : "";
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 4, minWidth: 90 }}>
-      <div style={{ fontSize: "0.75rem", lineHeight: 1.3, color: "var(--text-muted)" }}>{day.weatherEmoji} {day.weatherText}</div>
+    <div style={{ display: "flex", flexDirection: "column", gap: 4, minWidth: 0, maxWidth: "100%" }}>
+      <div style={{ fontSize: "0.75rem", lineHeight: 1.3, color: "var(--text-muted)", overflowWrap: "break-word" }}>{day.weatherEmoji} {day.weatherText}</div>
       {day.periods && day.periods.length > 0 && (
         <div style={{ display: "flex", gap: 2 }}>
           {day.periods.map((p) => {
@@ -163,9 +163,9 @@ function NearbyDayCell({ day }: { day: { weatherEmoji?: string; weatherText?: st
           })}
         </div>
       )}
-      <div style={{ color: day.vfrColor, fontWeight: 700 }}>{day.vfrLabel?.replace(" 🟢", "").replace(" 🟡", "").replace(" 🔴", "") || "N/D"}</div>
+      <div style={{ color: day.vfrColor, fontWeight: 700, overflowWrap: "break-word" }}>{day.vfrLabel?.replace(" 🟢", "").replace(" 🟡", "").replace(" 🔴", "") || "N/D"}</div>
       {showReasons && (
-        <div style={{ fontSize: "0.7rem", lineHeight: 1.25, fontStyle: "italic", color: day.vfrColor || "var(--text-muted)", opacity: 0.85 }}>{showReasons}</div>
+        <div style={{ fontSize: "0.7rem", lineHeight: 1.25, fontStyle: "italic", color: day.vfrColor || "var(--text-muted)", opacity: 0.85, whiteSpace: "normal", overflowWrap: "break-word", wordBreak: "normal" }}>{showReasons}</div>
       )}
     </div>
   );
@@ -223,6 +223,9 @@ export default function WeekendWeatherBriefing({
     loadWeather();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [defaultBase]);
+
+  // Stessa regola delle card sopra: un giorno senza dati base (passato) non si mostra
+  const nearbyDays = (["friday", "saturday", "sunday"] as const).filter((d) => !!data?.baseWeather?.[d]);
 
   return (
     <div id="weekend-weather" className="card" style={{ marginTop: embedded ? 0 : 48, scrollMarginTop: 64, padding: "28px 32px" }}>
@@ -313,27 +316,27 @@ export default function WeekendWeatherBriefing({
           </div>
 
           {/* Dintorni 100km */}
-          {data.nearbyWeather && data.nearbyWeather.length > 0 && (
+          {nearbyDays.length > 0 && data.nearbyWeather && data.nearbyWeather.length > 0 && (
             <div style={{ marginTop: 24 }}>
               <h3 style={{ fontSize: "1.1rem", fontWeight: 800, marginBottom: 12 }}>🗺️ Indice Volabilità nei dintorni (100 km)</h3>
               <div style={{ overflowX: "auto" }}>
-                <table className="table" style={{ width: "100%", borderCollapse: "collapse", minWidth: 500 }}>
+                <table className="table" style={{ width: "100%", tableLayout: "fixed", borderCollapse: "collapse", minWidth: 260 }}>
                   <thead>
                     <tr style={{ borderBottom: "2px solid var(--border)", textAlign: "left" }}>
-                      <th style={{ padding: "10px 12px" }}>Aeroporto</th>
-                      <th style={{ padding: "10px 12px" }}>Venerdì</th>
-                      <th style={{ padding: "10px 12px" }}>Sabato</th>
-                      <th style={{ padding: "10px 12px" }}>Domenica</th>
+                      <th style={{ padding: "10px 6px", width: 82 }}>Aeroporto</th>
+                      {nearbyDays.map((d) => (
+                        <th key={d} style={{ padding: "10px 4px", fontSize: "clamp(0.6rem, 2.6vw, 0.9rem)", overflowWrap: "anywhere", wordBreak: "normal", hyphens: "none" }}>{d === "friday" ? "Venerdì" : d === "saturday" ? "Sabato" : "Domenica"}</th>
+                      ))}
                     </tr>
                   </thead>
                   <tbody>
                     {data.nearbyWeather.map((apt: any) => (
                       <tr key={apt.icao} style={{ borderBottom: "1px solid var(--border)" }}>
-                        <td style={{ padding: "12px", fontWeight: 700 }}>
+                        <td style={{ padding: "12px 6px", fontWeight: 700, verticalAlign: "top", overflowWrap: "break-word" }}>
                           {apt.icao} <span style={{ fontWeight: 400, fontSize: "0.8rem", color: "var(--text-muted)" }}>({apt.distanceKm} km)</span>
                         </td>
-                        {(["friday", "saturday", "sunday"] as const).map((d) => (
-                          <td key={d} style={{ padding: "12px", verticalAlign: "top" }}>
+                        {nearbyDays.map((d) => (
+                          <td key={d} style={{ padding: "12px 6px", verticalAlign: "top", overflow: "visible", overflowWrap: "break-word", minWidth: 0 }}>
                             <NearbyDayCell day={apt.weather[d]} />
                           </td>
                         ))}
