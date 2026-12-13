@@ -9,9 +9,14 @@
         "subject": "Orario di ripartenza pianificato per ogni tappa"
       },
       {
-        "hash": "7492bba",
+        "hash": "3c8ecc5",
         "date": "2026-12-13",
         "subject": "Layout delle tappe intermedie nel form"
+      },
+      {
+        "hash": "0f7b2a1",
+        "date": "2026-12-13",
+        "subject": "Invio non invia più il form nei campi del volo"
       }
     ]
   },

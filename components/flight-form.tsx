@@ -114,6 +114,23 @@ function buildInitialValues(
 }
 
 /** Numero dal campo litri: vuoto/non valido/negativo = null (mai 0). */
+// Invio dentro un input non deve inviare il form del volo (si salva solo col pulsante).
+// Textarea, button e select non vengono toccati. Nel blocco tappe sposta il focus al campo successivo.
+function formEnterGuard(e: React.KeyboardEvent<HTMLFormElement>) {
+  if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
+  const t = e.target as HTMLElement;
+  if (!(t instanceof HTMLInputElement)) return;
+  if (t.type === "submit" || t.type === "button" || t.type === "reset") return;
+  e.preventDefault();
+  const container = t.closest("[data-tappa]");
+  if (!container) return;
+  const fields = Array.from(
+    container.querySelectorAll<HTMLInputElement>('input[type="text"], input[type="datetime-local"]')
+  );
+  const i = fields.indexOf(t);
+  if (i >= 0 && i < fields.length - 1) fields[i + 1].focus();
+}
+
 function parseLitersField(value: string): number | null {
   const text = value.trim().replace(",", ".");
   if (text === "") return null;
@@ -788,7 +805,7 @@ export default function FlightForm({
 
   return (
     <div className="grid grid-2">
-      <form action={action} className="grid">
+      <form action={action} className="grid" onKeyDown={formEnterGuard}>
         {mode === "edit" && movementId ? (
           <input type="hidden" name="movementId" value={movementId} />
         ) : null}
@@ -972,7 +989,7 @@ export default function FlightForm({
                 <span className="muted" style={{ fontSize: "0.85rem" }}>Nessuna tappa intermedia inserita.</span>
               ) : null}
               {tappe.map((tappa, idx) => (
-                <div key={idx} style={{ display: "flex", flexDirection: "column", gap: "8px", paddingTop: idx > 0 ? "12px" : 0, borderTop: idx > 0 ? "1px solid var(--border)" : "none", minWidth: 0 }}>
+                <div key={idx} data-tappa="" style={{ display: "flex", flexDirection: "column", gap: "8px", paddingTop: idx > 0 ? "12px" : 0, borderTop: idx > 0 ? "1px solid var(--border)" : "none", minWidth: 0 }}>
                   <label style={{ display: "flex", flexDirection: "column", gap: "4px", fontSize: "0.85rem", color: "var(--muted)", minWidth: 0 }}>
                   Tappa {idx + 1}
                   <input
@@ -993,7 +1010,7 @@ export default function FlightForm({
                   <label style={{ display: "flex", alignItems: "center", gap: "6px", fontSize: "0.85rem", whiteSpace: "nowrap", minHeight: "44px" }}>
                     <input
                       type="checkbox"
-                      checked={!overflights.includes(idx)}
+                        checked={!overflights.includes(idx)}
                       onChange={(e) =>
                         setOverflights(
                           e.target.checked
@@ -1026,7 +1043,7 @@ export default function FlightForm({
                       <input
                         className="input"
                         type="datetime-local"
-                        min={
+                            min={
                           [date, ...tappeTimes.slice(0, idx)]
                             .filter((v, i) => v && (i === 0 || !overflights.includes(i - 1)))
                             .pop() || undefined
