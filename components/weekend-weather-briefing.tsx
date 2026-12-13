@@ -325,7 +325,7 @@ export default function WeekendWeatherBriefing({
                     <tr style={{ borderBottom: "2px solid var(--border)", textAlign: "left" }}>
                       <th style={{ padding: "10px 6px", width: 82 }}>Aeroporto</th>
                       {nearbyDays.map((d) => (
-                        <th key={d} style={{ padding: "10px 4px", fontSize: "clamp(0.6rem, 2.6vw, 0.9rem)", overflowWrap: "anywhere", wordBreak: "normal", hyphens: "none" }}>{d === "friday" ? "Venerdì" : d === "saturday" ? "Sabato" : "Domenica"}</th>
+                        <th key={d} style={{ padding: "10px 6px", overflowWrap: "anywhere", wordBreak: "normal", hyphens: "none" }}>{d === "friday" ? "Venerdì" : d === "saturday" ? "Sabato" : "Domenica"}</th>
                       ))}
                     </tr>
                   </thead>
