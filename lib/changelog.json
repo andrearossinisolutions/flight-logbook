@@ -14,9 +14,14 @@
         "subject": "Tasto Visualizza per i GPX già caricati"
       },
       {
-        "hash": "6751a94",
+        "hash": "323095d",
         "date": "2026-12-13",
         "subject": "Anteprima GPX in modale fissa e non interattiva"
+      },
+      {
+        "hash": "b19a381",
+        "date": "2026-12-13",
+        "subject": "Anteprima GPX con la rotta nel verso giusto"
       }
     ]
   },

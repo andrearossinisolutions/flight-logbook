@@ -2,10 +2,13 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
-import { buildGpxDetails, formatGpxTime, type GpxDetails } from "@/lib/gpx";
+import { buildGpxDetails, formatGpxTime, resolveTrackDirection, type GpxDetails } from "@/lib/gpx";
+import { getPlaceCoords } from "@/app/acars/actions";
 import { MAX_GPX_FILE_BYTES, gpxTotalSizeError } from "@/lib/flight-gpx";
 import GpxProfilePanel from "./gpx-profile-panel";
 import GpxPreviewMap from "./gpx-preview-map";
+
+type Coords = { lat: number; lon: number };
 
 interface Item {
   file: File;
@@ -40,6 +43,41 @@ function fmtDuration(ms: number): string {
 
 export default function GpxUploadPreview({ files, onConfirm, onCancel, label = "Salva tutti", dep, arr, flightDate, readOnly = false, existing }: Props) {
   const [items, setItems] = useState<Item[] | null>(null);
+  // undefined = in caricamento; null = non disponibili (ordine del volo)
+  const [coords, setCoords] = useState<{ dep: Coords | null; arr: Coords | null } | null | undefined>(
+    dep && arr ? undefined : null,
+  );
+
+  useEffect(() => {
+    if (!dep || !arr) return;
+    setCoords(undefined);
+    let cancelled = false;
+    getPlaceCoords([dep, arr])
+      .then((res) => {
+        if (cancelled) return;
+        setCoords({ dep: res[dep.trim().toUpperCase()] ?? null, arr: res[arr.trim().toUpperCase()] ?? null });
+      })
+      .catch(() => {
+        if (!cancelled) setCoords(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [dep, arr]);
+
+  // Nomi orientati per file; null finché le coordinate non sono arrivate
+  const pairs: ({ dep: string; arr: string } | null)[] | null =
+    items && dep && arr && coords !== undefined
+      ? items.map((it) =>
+          it.info && coords && resolveTrackDirection(it.info.first, it.info.last, coords.dep, coords.arr) === "reversed"
+            ? { dep: arr, arr: dep }
+            : { dep, arr },
+        )
+      : null;
+  const validPairs = pairs ? pairs.filter((p, i) => p && items?.[i].info) : [];
+  const allSame = validPairs.length > 0 && validPairs.every((p) => p!.dep === validPairs[0]!.dep);
+  const titlePair = pairs ? (allSame ? validPairs[0] : validPairs.length === 0 ? { dep: dep!, arr: arr! } : null) : null;
+  const perFile = !!pairs && validPairs.length > 1 && !allSame;
 
   useEffect(() => {
     let cancelled = false;
@@ -127,7 +165,7 @@ export default function GpxUploadPreview({ files, onConfirm, onCancel, label = "
       `}</style>
       <div className="gpx-preview-sheet">
         <div style={{ padding: "calc(12px + env(safe-area-inset-top, 0px)) 12px 0" }}>
-          <h3 style={{ margin: 0 }}>{readOnly ? "Traccia GPX" : "Anteprima GPX"}{dep && arr ? ` · ${dep} → ${arr}` : ""}</h3>
+          <h3 style={{ margin: 0 }}>{readOnly ? "Traccia GPX" : "Anteprima GPX"}{titlePair ? ` · ${titlePair.dep} → ${titlePair.arr}` : ""}</h3>
           {!readOnly && (
             <p className="muted" style={{ margin: "4px 0 0", fontSize: 13 }}>
               Controlla le tracce prima di salvarle. Finché non confermi non viene scritto nulla.
@@ -155,6 +193,9 @@ export default function GpxUploadPreview({ files, onConfirm, onCancel, label = "
                         {` · ${(info.distanceM / 1852).toLocaleString("it-IT", { maximumFractionDigits: 1 })} nm`}
                       </div>
                     )}
+                    {perFile && pairs?.[i] && (
+                      <div className="muted" style={{ fontSize: 13 }}>{pairs[i]!.dep} → {pairs[i]!.arr}</div>
+                    )}
                   </div>
                   {!readOnly && (
                     <button type="button" className="btn secondary" style={{ minHeight: 44 }} onClick={() => remove(i)}>
@@ -177,7 +218,7 @@ export default function GpxUploadPreview({ files, onConfirm, onCancel, label = "
                   <div style={{ display: "flex", flexDirection: "column", gap: 10, marginTop: 10 }}>
                     <GpxPreviewMap path={info.path} first={info.first} last={info.last} />
                     {info.hasElevation ? (
-                      <GpxProfilePanel details={info.details} dep={dep} arr={arr} onHoverIndex={noop} onClose={noop} hideClose interactive={false} />
+                      <GpxProfilePanel details={info.details} dep={pairs?.[i]?.dep ?? (coords === undefined ? undefined : dep)} arr={pairs?.[i]?.arr ?? (coords === undefined ? undefined : arr)} onHoverIndex={noop} onClose={noop} hideClose interactive={false} />
                     ) : (
                       <p className="muted" style={{ margin: 0, fontSize: 13 }}>
                         Il file non contiene le quote: niente profilo, ma si può salvare.

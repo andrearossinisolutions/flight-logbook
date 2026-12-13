@@ -16,6 +16,7 @@ import {
 import { MAX_TECHNICAL_LITERS, aircraftLimit, realBurnLiters, resolveFuelPriceSnapshot, tanksLimit, fuelExpenseDescription } from "@/lib/fuel";
 import { computeCompanyCosts, isFuelExpenseEligible, validateFuelLimits } from "@/lib/flight-costs";
 import { saveGpxFiles } from "@/lib/flight-gpx";
+import { resolveCoords } from "@/lib/place-coords";
 import { canAccessFlightMovement } from "@/lib/flight-access";
 import { createRefuelFromFormData } from "@/lib/refuel";
 import { getOnboardStatus, getHangarStatus } from "@/lib/fuel-onboard";
@@ -487,6 +488,34 @@ export async function dismissAcars(movementId: string): Promise<{ ok: boolean }>
 }
 
 export type GpxFileInfo = { id: string; name: string; size: number };
+
+/** Coordinate dei luoghi richiesti (per orientare dep/arr nell'anteprima GPX). Richiede sessione. */
+export async function getPlaceCoords(
+  places: string[]
+): Promise<Record<string, { lat: number; lon: number } | null>> {
+  const session = await getSessionFromCookie();
+  if (!session) return {};
+  const names = Array.from(
+    new Set(
+      (Array.isArray(places) ? places : [])
+        .filter((p): p is string => typeof p === "string")
+        .map((p) => p.trim().toUpperCase().slice(0, 60))
+        .filter(Boolean)
+    )
+  ).slice(0, 4);
+  const customLocations = await prisma.customLocation.findMany({ where: { userId: session.userId } });
+  const out: Record<string, { lat: number; lon: number } | null> = {};
+  await Promise.all(
+    names.map(async (n) => {
+      try {
+        out[n] = await resolveCoords(n, customLocations);
+      } catch {
+        out[n] = null;
+      }
+    })
+  );
+  return out;
+}
 
 /** Aggiunge file GPX a un volo del proprietario (anche già confermato; non ai voli officina). */
 export async function uploadFlightGpx(

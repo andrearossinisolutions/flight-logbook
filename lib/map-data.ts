@@ -1,6 +1,6 @@
 import { prisma } from "@/lib/prisma";
-import { getCoordinatesFromName, ITALIAN_AIRPORTS, PLACE_TO_METAR } from "@/lib/weather";
-import { parseGpxTrackPoints, downsamplePoints, buildGpxDetailsFromPoints, haversineMeters } from "@/lib/gpx";
+import { resolveCoords } from "@/lib/place-coords";
+import { parseGpxTrackPoints, downsamplePoints, buildGpxDetailsFromPoints, resolveTrackDirection } from "@/lib/gpx";
 import type { MapPoint, MapRoute, MapGpxTrack } from "@/components/flight-map-inner";
 
 export interface MapDataOptions {
@@ -8,36 +8,6 @@ export interface MapDataOptions {
   passengerFilter?: string[] | null;
   /** Se true, ogni traccia GPX include `details` (orario e quota per vertice). Default false. */
   includeGpxDetails?: boolean;
-}
-
-async function resolveCoords(
-  name: string,
-  customLocations: Array<{ name: string; lat: number; lon: number }>
-): Promise<{ lat: number; lon: number } | null> {
-  const cleanName = name.trim().toUpperCase();
-  if (!cleanName) return null;
-
-  const custom = customLocations.find((loc) => loc.name === cleanName);
-  if (custom) {
-    return { lat: custom.lat, lon: custom.lon };
-  }
-
-  if (ITALIAN_AIRPORTS[cleanName]) {
-    return { lat: ITALIAN_AIRPORTS[cleanName].lat, lon: ITALIAN_AIRPORTS[cleanName].lon };
-  }
-
-  const geo = await getCoordinatesFromName(name);
-  if (geo) {
-    return { lat: geo.lat, lon: geo.lon };
-  }
-
-  const lowerName = name.trim().toLowerCase();
-  const mappedIcao = PLACE_TO_METAR[lowerName];
-  if (mappedIcao && ITALIAN_AIRPORTS[mappedIcao]) {
-    return { lat: ITALIAN_AIRPORTS[mappedIcao].lat, lon: ITALIAN_AIRPORTS[mappedIcao].lon };
-  }
-
-  return null;
 }
 
 export async function buildMapData(userId: string, options: MapDataOptions) {
@@ -243,16 +213,8 @@ export async function buildMapData(userId: string, options: MapDataOptions) {
           // arrivo e partenza che a partenza e arrivo, i nomi vanno invertiti.
           let trackDep = showEndpoints ? dep : null;
           let trackArr = showEndpoints ? arr : null;
-          if (trackDep && trackArr && depCoords && arrCoords) {
-            const first = pts[0];
-            const last = pts[pts.length - 1];
-            const straight =
-              haversineMeters(first.lat, first.lon, depCoords.lat, depCoords.lon) +
-              haversineMeters(last.lat, last.lon, arrCoords.lat, arrCoords.lon);
-            const reversed =
-              haversineMeters(first.lat, first.lon, arrCoords.lat, arrCoords.lon) +
-              haversineMeters(last.lat, last.lon, depCoords.lat, depCoords.lon);
-            if (reversed < straight) [trackDep, trackArr] = [trackArr, trackDep];
+          if (trackDep && trackArr && resolveTrackDirection(pts[0], pts[pts.length - 1], depCoords, arrCoords) === "reversed") {
+            [trackDep, trackArr] = [trackArr, trackDep];
           }
           const trackLabel = trackDep && trackArr ? `${dateStr} · ${trackDep} → ${trackArr}` : null;
           gpxTracks.push({

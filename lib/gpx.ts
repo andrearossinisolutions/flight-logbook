@@ -208,3 +208,24 @@ export function buildGpxDetailsFromPoints(pts: GpxTrackPoint[], maxPoints = 400)
     hasElevation: pts.some((p) => p.ele !== null),
   };
 }
+
+/**
+ * Direzione di una traccia rispetto a partenza e arrivo del volo: "reversed" se
+ * inizio e fine sono più vicini ad arrivo e partenza che a partenza e arrivo.
+ * Senza coordinate (o a pari distanza) resta "straight".
+ */
+export function resolveTrackDirection(
+  first: { lat: number; lon: number },
+  last: { lat: number; lon: number },
+  dep?: { lat: number; lon: number } | null,
+  arr?: { lat: number; lon: number } | null
+): "straight" | "reversed" {
+  if (!dep || !arr) return "straight";
+  const straight =
+    haversineMeters(first.lat, first.lon, dep.lat, dep.lon) +
+    haversineMeters(last.lat, last.lon, arr.lat, arr.lon);
+  const reversed =
+    haversineMeters(first.lat, first.lon, arr.lat, arr.lon) +
+    haversineMeters(last.lat, last.lon, dep.lat, dep.lon);
+  return reversed < straight ? "reversed" : "straight";
+}
