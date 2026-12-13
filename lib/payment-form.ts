@@ -85,7 +85,13 @@ export function parseCompanyPaymentFormData(formData: FormData) {
   }
   if (!description) throw new Error("Le note sono obbligatorie.");
 
-  return { date, amount, description };
+  const expenseTypeRaw = String(formData.get("companyExpenseType") ?? "");
+  const expenseType: "MEMBER_EXPENSE" | "MEMBER_EXPENSE_HOURS" =
+    expenseTypeRaw === "MEMBER_EXPENSE_HOURS"
+      ? "MEMBER_EXPENSE_HOURS"
+      : "MEMBER_EXPENSE";
+
+  return { date, amount, description, expenseType };
 }
 
 export function buildPaymentInitialValues(args: {

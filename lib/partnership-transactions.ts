@@ -11,6 +11,7 @@ export async function createMemberExpense(args: {
   amount: number;
   description: string;
   date: Date;
+  type?: "MEMBER_EXPENSE" | "MEMBER_EXPENSE_HOURS";
 }) {
   const description = args.description.trim();
   if (!Number.isFinite(args.amount) || args.amount <= 0) {
@@ -36,7 +37,7 @@ export async function createMemberExpense(args: {
       userId: args.userId,
       recipientId: null,
       amount: args.amount,
-      type: "MEMBER_EXPENSE",
+      type: args.type ?? "MEMBER_EXPENSE",
       description,
       date: args.date,
     },

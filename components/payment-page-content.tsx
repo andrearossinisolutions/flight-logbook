@@ -44,7 +44,11 @@ export default async function PaymentPageContent(
       ? (
           await prisma.partnershipMember.findMany({
             where: { userId: user.id },
-            select: { partnership: { select: { id: true, name: true } } },
+            select: {
+              partnership: {
+                select: { id: true, name: true, disableSharedFund: true },
+              },
+            },
           })
         )
           .map((m) => m.partnership)
@@ -80,18 +84,27 @@ export default async function PaymentPageContent(
           where: {
             partnershipId_userId: { partnershipId: target, userId: user.id },
           },
-          select: { id: true },
+          select: {
+            id: true,
+            partnership: { select: { disableSharedFund: true } },
+          },
         });
         if (!membership) {
           throw new Error("Non fai parte della società selezionata.");
         }
         const company = parseCompanyPaymentFormData(formData);
+        const type =
+          membership.partnership.disableSharedFund &&
+          company.expenseType === "MEMBER_EXPENSE_HOURS"
+            ? "MEMBER_EXPENSE_HOURS"
+            : "MEMBER_EXPENSE";
         await createMemberExpense({
           partnershipId: target,
           userId: user.id,
           amount: company.amount,
           description: company.description,
           date: company.date,
+          type,
         });
         revalidatePath("/logbook");
         revalidatePath(`/societa/${target}`);

@@ -15,7 +15,7 @@ type PaymentFormProps = {
   initialValues?: Partial<PaymentFormValues>;
   movementId?: string;
   submitLabel?: string;
-  partnerships?: { id: string; name: string }[];
+  partnerships?: { id: string; name: string; disableSharedFund: boolean }[];
 };
 
 function buildInitialValues(
@@ -48,6 +48,12 @@ export default function PaymentForm({
   );
   const [paymentTarget, setPaymentTarget] = useState(AEROCLUB_TARGET);
   const isCompany = mode === "create" && paymentTarget !== AEROCLUB_TARGET;
+  const [companyExpenseType, setCompanyExpenseType] = useState<
+    "MEMBER_EXPENSE" | "MEMBER_EXPENSE_HOURS"
+  >("MEMBER_EXPENSE");
+  const showExpenseType =
+    isCompany &&
+    partnerships.find((p) => p.id === paymentTarget)?.disableSharedFund === true;
   const [date, setDate] = useState(initial.date);
   const [amount, setAmount] = useState(initial.amount);
   const [notes, setNotes] = useState(initial.notes);
@@ -120,7 +126,10 @@ export default function PaymentForm({
                 id="paymentTarget"
                 name="paymentTarget"
                 value={paymentTarget}
-                onChange={(e) => setPaymentTarget(e.target.value)}
+                onChange={(e) => {
+                  setPaymentTarget(e.target.value);
+                  setCompanyExpenseType("MEMBER_EXPENSE");
+                }}
               >
                 <option value={AEROCLUB_TARGET}>Pagamento AeroClub</option>
                 {partnerships.map((p) => (
@@ -128,6 +137,28 @@ export default function PaymentForm({
                     Pagamento società {p.name}
                   </option>
                 ))}
+              </select>
+            </div>
+          ) : null}
+
+          {showExpenseType ? (
+            <div className="field">
+              <label htmlFor="companyExpenseType">Tipo di spesa</label>
+              <select
+                className="select"
+                id="companyExpenseType"
+                name="companyExpenseType"
+                value={companyExpenseType}
+                onChange={(e) =>
+                  setCompanyExpenseType(
+                    e.target.value as "MEMBER_EXPENSE" | "MEMBER_EXPENSE_HOURS"
+                  )
+                }
+              >
+                <option value="MEMBER_EXPENSE">Anticipo spesa per quota</option>
+                <option value="MEMBER_EXPENSE_HOURS">
+                  Anticipo spesa per ore di volo
+                </option>
               </select>
             </div>
           ) : null}
