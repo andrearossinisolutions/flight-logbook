@@ -1,5 +1,16 @@
 [
   {
+    "version": "2.0.0-rc.5",
+    "date": "2026-12-14",
+    "commits": [
+      {
+        "hash": "5a867ff",
+        "date": "2026-12-14",
+        "subject": "Added an offline event queue to ACARS with automatic sync"
+      }
+    ]
+  },
+  {
     "version": "2.0.0-rc.4",
     "date": "2026-12-13",
     "commits": [
@@ -19,7 +30,7 @@
         "subject": "Invio non invia più il form nei campi del volo"
       },
       {
-        "hash": "3181658",
+        "hash": "ef7985e",
         "date": "2026-12-13",
         "subject": "Pagamento società: scelta tra quota e ore di volo"
       }

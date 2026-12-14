@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, useTransition } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -12,12 +12,25 @@ import {
   saveValues,
   setNextReport,
   setTime,
+  syncAcarsEvents,
   type FinalizeResult,
+  type ValuesPatch,
 } from "@/app/acars/actions";
 import AcarsGpxBlock from "@/components/acars-gpx-block";
 import { AcarsKeypad } from "@/components/acars-keypad";
 import { AcarsSheet, type SheetField } from "@/components/acars-sheet";
-import { canConfirm, checkTimes, phaseOf, splitHobbs, type AcarsData, type TimeKind } from "@/lib/acars-states";
+import { canConfirm, checkTimes, hobbsToMinutes, phaseOf, resolveTypedTime, splitHobbs, type AcarsData, type TimeKind } from "@/lib/acars-states";
+import {
+  MAX_QUEUE_EVENTS,
+  applyQueue,
+  backoffMs,
+  expectedFor,
+  newEventId,
+  readQueue,
+  writeQueue,
+  type EventSpec,
+  type QueuedEvent,
+} from "@/lib/acars-queue";
 import { formatDateTimeInput } from "@/lib/utils";
 import { realBurnLiters } from "@/lib/fuel";
 import { DEFAULT_REPORT_MINUTES, formatClock, formatCountdown, timerLevel } from "@/lib/acars-report";
@@ -81,6 +94,15 @@ const writeReportOff = (id: string, off: boolean) => {
     // best effort: senza storage il riporto disattivato non sopravvive al ricaricamento
   }
 };
+function PendingIcon() {
+  return (
+    <svg className="acars-pending" role="img" aria-label="In attesa di sincronizzazione" viewBox="0 0 16 16" width="16" height="16">
+      <title>In attesa di sincronizzazione</title>
+      <circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" strokeWidth="1.6" />
+      <path d="M8 4.5V8l2.5 1.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+    </svg>
+  );
+}
 const toNum = (v: string | undefined) => (v === undefined || v === "" ? null : Number(v));
 
 type WakeLockSentinelLike = { release: () => Promise<void>; addEventListener: (t: string, cb: () => void) => void };
@@ -89,6 +111,8 @@ export function AcarsPanel(props: Props) {
   const { movementId, registration, takeoffPlace, arrivalPlace, flightDateIso, nextReportAtIso, lastContactAtIso, serverNowIso } = props;
   const router = useRouter();
   const exitAcars = async () => {
+    const left = queueRef.current.length;
+    if (left > 0 && !window.confirm(`Ci sono ${left} eventi non ancora sincronizzati. Restano salvati su questo dispositivo, ma non sul server finché non torni online con questo volo aperto. Uscire comunque?`)) return;
     try {
       await dismissAcars(movementId);
     } catch {
@@ -98,7 +122,17 @@ export function AcarsPanel(props: Props) {
   };
   const { isCompany, priceNeeded, takeoffAtBase, arrivalAtBase, suggestedHobbsStartMinutes } = props;
 
-  const [data, setData] = useState<AcarsData>(props.initialData);
+  // Dati del server + coda offline = vista mostrata (con coda vuota coincide con i dati del server).
+  const [serverData, setServerData] = useState<AcarsData>(props.initialData);
+  const [queue, setQueue] = useState<QueuedEvent[]>([]);
+  const queueRef = useRef<QueuedEvent[]>([]);
+  const syncingRef = useRef(false);
+  const failuresRef = useRef(0);
+  const nextTryRef = useRef(0);
+  const [syncing, setSyncing] = useState(false);
+  const [authBlocked, setAuthBlocked] = useState(false);
+  const [queueNote, setQueueNote] = useState<string | null>(null);
+  const data = useMemo(() => applyQueue(serverData, queue), [serverData, queue]);
   const [sheet, setSheet] = useState<Sheet | null>(null);
   const [sheetError, setSheetError] = useState<string | null>(null);
   const [refuelMode, setRefuelMode] = useState<"tanks" | "own">("own");
@@ -290,28 +324,195 @@ export function AcarsPanel(props: Props) {
     setSheetError(null);
   };
 
-  const run = (fn: () => Promise<{ ok: true; data: AcarsData } | { ok: false; error: string }>, onOk?: () => void) => {
+  const commitQueue = (next: QueuedEvent[]) => {
+    queueRef.current = next;
+    setQueue(next);
+    if (writeQueue(movementId, next)) setQueueNote(null);
+    else setQueueNote("Memoria del dispositivo non disponibile: gli eventi in attesa si perdono se chiudi o ricarichi la pagina.");
+  };
+
+  const syncNow = useCallback(async () => {
+    if (syncingRef.current) return;
+    const pending = queueRef.current.filter((e) => !e.error);
+    if (pending.length === 0) return;
+    syncingRef.current = true;
+    setSyncing(true);
+    try {
+      const res = await syncAcarsEvents(movementId, pending);
+      if (res.ok) {
+        failuresRef.current = 0;
+        nextTryRef.current = 0;
+        setAuthBlocked(false);
+        setServerData(res.data);
+        const failedById = new Map(res.failed.map((f) => [f.id, f.error]));
+        // Gli eventi accodati durante l'invio restano; quelli applicati escono; quelli non validi restano con l'errore.
+        commitQueue(
+          queueRef.current
+            .filter((e) => !res.applied.includes(e.id))
+            .map((e) => (failedById.has(e.id) ? { ...e, error: failedById.get(e.id) } : e))
+        );
+      } else if (res.code === "auth") {
+        setAuthBlocked(true);
+      } else if (res.code === "invalid") {
+        // Terminale (es. volo non più pianificato): niente retry automatico, gli eventi restano con Riprova/Elimina.
+        commitQueue(queueRef.current.map((e) => (pending.some((p) => p.id === e.id) ? { ...e, error: res.error } : e)));
+      } else {
+        if (res.interrupted) {
+          // Guasto a metà lotto: gli eventi già applicati sul server escono dalla coda.
+          const done = res.interrupted.applied;
+          setServerData(res.interrupted.data);
+          commitQueue(queueRef.current.filter((e) => !done.includes(e.id)));
+        }
+        failuresRef.current++;
+        nextTryRef.current = Date.now() + backoffMs(failuresRef.current - 1);
+      }
+    } catch {
+      failuresRef.current++;
+      nextTryRef.current = Date.now() + backoffMs(failuresRef.current - 1);
+    } finally {
+      syncingRef.current = false;
+      setSyncing(false);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [movementId]);
+
+  const authBlockedRef = useRef(false);
+  authBlockedRef.current = authBlocked;
+
+  // Carica la coda salvata e prova subito a sincronizzare; poi intervallo con backoff, ritorno online e pagina di nuovo visibile.
+  // Non ci si fida di navigator.onLine: si prova e basta.
+  useEffect(() => {
+    const saved = readQueue(movementId);
+    queueRef.current = saved;
+    setQueue(saved);
+    void syncNow();
+    const kick = () => {
+      nextTryRef.current = 0;
+      void syncNow();
+    };
+    const id = setInterval(() => {
+      if (!authBlockedRef.current && Date.now() >= nextTryRef.current) void syncNow();
+    }, 5000);
+    const onVis = () => {
+      if (document.visibilityState === "visible") kick();
+    };
+    window.addEventListener("online", kick);
+    document.addEventListener("visibilitychange", onVis);
+    return () => {
+      clearInterval(id);
+      window.removeEventListener("online", kick);
+      document.removeEventListener("visibilitychange", onVis);
+    };
+  }, [movementId, syncNow]);
+
+  // Avviso all'uscita (chiusura o ricarica) con eventi non sincronizzati.
+  useEffect(() => {
+    if (queue.length === 0) return;
+    const onUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = "";
+    };
+    window.addEventListener("beforeunload", onUnload);
+    return () => window.removeEventListener("beforeunload", onUnload);
+  }, [queue.length]);
+
+  const retryEvent = (id: string) => {
+    commitQueue(queueRef.current.map((e) => (e.id === id ? { ...e, force: true, error: undefined } : e)));
+    nextTryRef.current = 0;
+    void syncNow();
+  };
+  const deleteEvent = (id: string) => commitQueue(queueRef.current.filter((e) => e.id !== id));
+
+  /**
+   * Azione che si può accodare (orari, avvio, carburante, orametro). Con coda vuota va online come sempre; se la rete manca
+   * (o la sessione è scaduta) l'evento entra in coda e la vista lo mostra subito. Con coda piena si accoda direttamente,
+   * per non perdere l'ordine. `build` risolve l'evento lato client (orari digitati compresi) o restituisce un errore.
+   */
+  const doEvent = (
+    build: () => EventSpec | string,
+    online: () => Promise<{ ok: true; data: AcarsData } | { ok: false; error: string; code?: string }>,
+    onOk?: () => void
+  ) => {
     setSheetError(null);
     startTransition(async () => {
+      const enqueue = (): boolean => {
+        const spec = build();
+        if (typeof spec === "string") {
+          setSheetError(spec);
+          if (!sheet) setError(spec);
+          return false;
+        }
+        if (queueRef.current.length >= MAX_QUEUE_EVENTS) {
+          const msg = "Troppi eventi in attesa: aspetta la connessione.";
+          setSheetError(msg);
+          if (!sheet) setError(msg);
+          return false;
+        }
+        const ev = { ...spec, expected: expectedFor(spec, data), id: newEventId(), createdAt: new Date(Date.now() + offsetRef.current).toISOString() } as QueuedEvent;
+        commitQueue([...queueRef.current, ev]);
+        setError(null);
+        onOk?.();
+        nextTryRef.current = 0;
+        void syncNow();
+        return true;
+      };
+      if (queueRef.current.length > 0) {
+        enqueue();
+        return;
+      }
       try {
-        const res = await fn();
+        const res = await online();
         if (!res.ok) {
+          if (res.code === "auth") {
+            if (enqueue()) setAuthBlocked(true);
+            return;
+          }
           setSheetError(res.error);
           setError(sheet ? null : res.error);
           return;
         }
-        setData(res.data);
+        setServerData(res.data);
         setError(null);
         onOk?.();
       } catch {
-        const msg = "Connessione assente o sessione scaduta. Riprova.";
-        setSheetError(msg);
-        if (!sheet) setError(msg);
+        enqueue();
       }
     });
   };
 
-  const timeNow = (kind: TimeKind) => run(() => setTime(movementId, kind, "now"));
+  const nowIso = () => new Date(Date.now() + offsetRef.current).toISOString();
+  const timeNow = (kind: TimeKind) =>
+    doEvent(
+      () => ({ op: "time", kind, at: nowIso() }),
+      () => setTime(movementId, kind, "now")
+    );
+  const timeTyped = (kind: TimeKind, hhmm: string, onOk: () => void) =>
+    doEvent(
+      () => {
+        // Stessa risoluzione del server (giorno del volo, mezzanotte, non nel futuro), ma sul dispositivo.
+        const order: TimeKind[] = ["engineOn", "takeoffAt", "landingAt", "engineOff"];
+        const prevIso = order.slice(0, order.indexOf(kind)).map((k) => data[k]).filter(Boolean).pop() ?? null;
+        const r = resolveTypedTime(String(hhmm ?? ""), new Date(flightDateIso), prevIso ? new Date(prevIso) : null, new Date(Date.now() + offsetRef.current));
+        return r.ok ? { op: "time", kind, at: r.at.toISOString() } : r.error;
+      },
+      () => setTime(movementId, kind, "typed", hhmm),
+      onOk
+    );
+  const valuesEvent = (patch: ValuesPatch, start: boolean, onOk?: () => void) =>
+    doEvent(
+      () => {
+        for (const h of [patch.hobbsStart, patch.hobbsEnd]) {
+          if (h && hobbsToMinutes(h.hours, h.minutes) === null) return "Orametro: ore intere e minuti da 0 a 59.";
+        }
+        if (start) {
+          const fuel = "fuelStartLiters" in patch ? patch.fuelStartLiters : data.fuelStartLiters;
+          if (fuel === null || fuel === undefined) return "Il carburante a bordo alla partenza è obbligatorio.";
+        }
+        return { op: "values", patch, start };
+      },
+      () => saveValues(movementId, patch, start),
+      onOk
+    );
   const submitHobbs = (h: string | undefined, m: string | undefined) => {
     if ((h ?? "") === "" && (m ?? "") === "") return null;
     return { hours: Number(h || 0), minutes: Number(m || 0) };
@@ -320,31 +521,27 @@ export function AcarsPanel(props: Props) {
   const submitSheet = (values: Record<string, string>) => {
     if (!sheet) return;
     if (sheet.type === "time") {
-      run(() => setTime(movementId, sheet.kind, "typed", values.time), closeSheet);
+      timeTyped(sheet.kind, values.time, closeSheet);
     } else if (sheet.type === "start") {
-      run(
-        () =>
-          saveValues(
-            movementId,
-            {
-              fuelStartLiters: toNum(values.fuel),
-              ...(isCompany ? { fuelHangarStartLiters: toNum(values.hangar) } : {}),
-              hobbsStart: submitHobbs(values.hobbsH, values.hobbsM),
-            },
-            true
-          ),
+      valuesEvent(
+        {
+          fuelStartLiters: toNum(values.fuel),
+          ...(isCompany ? { fuelHangarStartLiters: toNum(values.hangar) } : {}),
+          hobbsStart: submitHobbs(values.hobbsH, values.hobbsM),
+        },
+        true,
         closeSheet
       );
     } else if (sheet.type === "hobbsStart") {
-      run(() => saveValues(movementId, { hobbsStart: submitHobbs(values.hobbsH, values.hobbsM) }), closeSheet);
+      valuesEvent({ hobbsStart: submitHobbs(values.hobbsH, values.hobbsM) }, false, closeSheet);
     } else if (sheet.type === "arrival") {
-      run(
-        () =>
-          saveValues(movementId, {
-            fuelEndLiters: toNum(values.fuel),
-            ...(isCompany ? { fuelHangarEndLiters: toNum(values.hangar) } : {}),
-            hobbsEnd: submitHobbs(values.hobbsH, values.hobbsM),
-          }),
+      valuesEvent(
+        {
+          fuelEndLiters: toNum(values.fuel),
+          ...(isCompany ? { fuelHangarEndLiters: toNum(values.hangar) } : {}),
+          hobbsEnd: submitHobbs(values.hobbsH, values.hobbsM),
+        },
+        false,
         closeSheet
       );
     } else if (sheet.type === "refuel") {
@@ -363,11 +560,11 @@ export function AcarsPanel(props: Props) {
             setSheetError(res.error);
             return;
           }
-          setData(res.data);
+          setServerData(res.data);
           if (refuelMode === "tanks") setDefaults({ onboard: res.onboardLiters, hangar: res.hangarLiters });
           closeSheet();
         } catch {
-          setSheetError("Connessione assente o sessione scaduta. Riprova.");
+          setSheetError("Serve la connessione: il rifornimento non si può registrare offline.");
         }
       });
     }
@@ -378,6 +575,7 @@ export function AcarsPanel(props: Props) {
   );
 
   const doFinalize = () => {
+    if (queue.length > 0) return;
     if (!confirmArmed) {
       setConfirmArmed(true);
       return;
@@ -386,7 +584,7 @@ export function AcarsPanel(props: Props) {
       try {
         setFinalResult(await finalizeFlight(movementId));
       } catch {
-        setFinalResult({ ok: false, error: "Connessione assente o sessione scaduta. Riprova." });
+        setFinalResult({ ok: false, error: "Serve la connessione per confermare il volo. Riprova." });
       }
       setConfirmArmed(false);
     });
@@ -451,6 +649,18 @@ export function AcarsPanel(props: Props) {
   const burn = realBurnLiters({ fuelStartLiters: data.fuelStartLiters, fuelEnRouteLiters: data.enRouteLiters, fuelEndLiters: data.fuelEndLiters });
   const durationMin = data.hobbsStartMinutes !== null && data.hobbsEndMinutes !== null ? data.hobbsEndMinutes - data.hobbsStartMinutes : null;
 
+  // Cosa è ancora in attesa (solo eventi senza errore definitivo), per l'icona accanto ai valori.
+  const waiting = queue.filter((e) => !e.error);
+  const waitingKinds = new Set(waiting.flatMap((e) => (e.op === "values" ? [] : [e.kind])));
+  const waitingStart = waiting.some((e) => e.op === "values" && (e.start || "fuelStartLiters" in e.patch || "fuelHangarStartLiters" in e.patch || "hobbsStart" in e.patch));
+  const waitingEnd = waiting.some((e) => e.op === "values" && ("fuelEndLiters" in e.patch || "fuelHangarEndLiters" in e.patch || "hobbsEnd" in e.patch));
+  const eventLabel = (e: QueuedEvent) => {
+    if (e.op === "values") return e.start ? "Avvio volo" : "Carburante e orametro";
+    const row = TIME_ROWS.find((r) => r.kind === e.kind)?.label ?? "Orario";
+    return e.op === "clearTime" ? `${row} (cancellazione)` : `${row} ${romeHm(e.at)}`;
+  };
+  const failedEvents = queue.filter((e) => e.error);
+
   const remaining = inFlight && mounted && nextAt !== null ? nextAt - nowMs : null;
   const level = timerLevel(remaining);
   const nowDate = new Date(nowMs);
@@ -507,6 +717,39 @@ export function AcarsPanel(props: Props) {
       </>
       ) : null}
 
+      {queue.length > 0 || queueNote ? (
+        <div className="acars-queue" role="status">
+          {waiting.length > 0 ? (
+            <div className="acars-queue-head">
+              <PendingIcon />
+              <span>
+                {waiting.length === 1 ? "1 evento da sincronizzare" : `${waiting.length} eventi da sincronizzare`}
+                {syncing ? " (invio in corso)" : ""}
+              </span>
+              <button type="button" className="acars-cancel" disabled={syncing} onClick={() => { nextTryRef.current = 0; void syncNow(); }}>
+                Riprova ora
+              </button>
+            </div>
+          ) : null}
+          {authBlocked ? (
+            <div className="acars-warning">
+              Sessione scaduta: gli eventi restano salvati su questo dispositivo.{" "}
+              <Link href="/login" className="acars-link">Accedi di nuovo</Link>, poi riapri questo volo.
+            </div>
+          ) : null}
+          {queueNote ? <div className="acars-warning">{queueNote}</div> : null}
+          {failedEvents.map((e) => (
+            <div key={e.id} className="acars-queue-failed">
+              <span><b>{eventLabel(e)}</b>: {e.error}</span>
+              <span className="acars-queue-actions">
+                <button type="button" className="acars-cancel" onClick={() => retryEvent(e.id)}>Riprova</button>
+                <button type="button" className="acars-cancel" onClick={() => deleteEvent(e.id)}>Elimina</button>
+              </span>
+            </div>
+          ))}
+        </div>
+      ) : null}
+
       <section className="acars-steps" aria-label="Stati del volo">
         {finalResult?.ok && finalResult.confirmed ? (
           <div className="acars-done">
@@ -552,8 +795,13 @@ export function AcarsPanel(props: Props) {
                 Non si può ancora confermare: {confirmCheck.reasons.join(" ")} Se chiudi ora il volo resta pianificato e si completa dal logbook.
               </div>
             ) : null}
+            {queue.length > 0 ? (
+              <div className="acars-warning">
+                Prima di confermare servono la connessione e la sincronizzazione di tutti gli eventi ({queue.length} in coda).
+              </div>
+            ) : null}
             <div className="acars-summary-actions">
-              <button type="button" className="acars-quick" disabled={pending} onClick={doFinalize}>
+              <button type="button" className="acars-quick" disabled={pending || queue.length > 0} onClick={doFinalize}>
                 {confirmArmed ? "Tocca ancora per confermare" : "Conferma e chiudi"}
               </button>
               <button type="button" className="acars-cancel" onClick={() => { setSummary(false); setConfirmArmed(false); setFinalResult(null); }}>
@@ -576,7 +824,7 @@ export function AcarsPanel(props: Props) {
               <div key={r.kind} className="acars-row">
                 <button type="button" className="acars-row-main" onClick={() => openSheet({ type: "time", kind: r.kind })}>
                   <span>{r.label}</span>
-                  <b>{romeHm(data[r.kind]) || "--:--"}</b>
+                  <b>{romeHm(data[r.kind]) || "--:--"}{waitingKinds.has(r.kind) ? <> <PendingIcon /></> : null}</b>
                 </button>
                 <button type="button" className="acars-now" disabled={pending} onClick={() => timeNow(r.kind)}>
                   ADESSO
@@ -586,13 +834,13 @@ export function AcarsPanel(props: Props) {
             <div className="acars-row">
               <button type="button" className="acars-row-main" onClick={() => openSheet({ type: "start" })}>
                 <span>Partenza</span>
-                <b>{fmtL(data.fuelStartLiters)} · orametro {fmtHobbs(data.hobbsStartMinutes)}</b>
+                <b>{fmtL(data.fuelStartLiters)} · orametro {fmtHobbs(data.hobbsStartMinutes)}{waitingStart ? <> <PendingIcon /></> : null}</b>
               </button>
             </div>
             <div className="acars-row">
               <button type="button" className="acars-row-main" onClick={() => openSheet({ type: "arrival" })}>
                 <span>Arrivo</span>
-                <b>{fmtL(data.fuelEndLiters)} · orametro {fmtHobbs(data.hobbsEndMinutes)}</b>
+                <b>{fmtL(data.fuelEndLiters)} · orametro {fmtHobbs(data.hobbsEndMinutes)}{waitingEnd ? <> <PendingIcon /></> : null}</b>
               </button>
             </div>
             {data.enRouteLiters ? (
@@ -606,7 +854,12 @@ export function AcarsPanel(props: Props) {
                 type="button"
                 className="acars-big"
                 disabled={pending}
-                onClick={() => run(() => clearTime(movementId, "landingAt"))}
+                onClick={() =>
+                  doEvent(
+                    () => ({ op: "clearTime", kind: "landingAt" }),
+                    () => clearTime(movementId, "landingAt")
+                  )
+                }
               >
                 Ridecolla (tappa successiva)
               </button>

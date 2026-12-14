@@ -22,6 +22,7 @@ import { nameForCoord, formatCoordLabel, type PlaceCandidate } from "@/lib/gpx-p
 import { canAccessFlightMovement } from "@/lib/flight-access";
 import { createRefuelFromFormData } from "@/lib/refuel";
 import { getOnboardStatus, getHangarStatus } from "@/lib/fuel-onboard";
+import { MAX_QUEUE_EVENTS, ValidationError, parseQueuedEvents, type AcarsErrorCode, type QueuedEvent } from "@/lib/acars-queue";
 
 type SetResult =
   | { ok: true; nextReportAt: string; serverNow: string }
@@ -82,7 +83,7 @@ export async function clearReportTimer(movementId: string): Promise<{ ok: true; 
 // Stati del volo (pezzo 2): ogni azione salva un solo dato nella sessione e restituisce lo stato aggiornato.
 // ---------------------------------------------------------------------------
 
-type StateResult = { ok: true; data: AcarsData } | { ok: false; error: string };
+type StateResult = { ok: true; data: AcarsData } | { ok: false; error: string; code?: AcarsErrorCode };
 const FAIL_MSG = "Salvataggio non riuscito. Riprova.";
 
 async function toAcarsData(session: AcarsSession | null): Promise<AcarsData> {
@@ -106,7 +107,7 @@ async function toAcarsData(session: AcarsSession | null): Promise<AcarsData> {
 
 async function loadContext(movementId: string) {
   const auth = await getSessionFromCookie();
-  if (!auth) return { error: "Sessione scaduta: accedi di nuovo." } as const;
+  if (!auth) return { error: "Sessione scaduta: accedi di nuovo.", code: "auth" } as const;
   const movement = await prisma.movement.findFirst({
     where: { id: String(movementId), userId: auth.userId, type: "FLIGHT", isDraft: true },
     include: {
@@ -118,7 +119,7 @@ async function loadContext(movementId: string) {
       },
     },
   });
-  if (!movement || !movement.flight) return { error: "Volo non trovato o non più pianificato." } as const;
+  if (!movement || !movement.flight) return { error: "Volo non trovato o non più pianificato.", code: "invalid" } as const;
   return { error: undefined, userId: auth.userId, movement, flight: movement.flight, session: movement.flight.acarsSession } as const;
 }
 
@@ -144,7 +145,7 @@ export async function setTime(
 ): Promise<StateResult> {
   try {
     const ctx = await loadContext(movementId);
-    if (ctx.error !== undefined) return { ok: false, error: ctx.error };
+    if (ctx.error !== undefined) return { ok: false, error: ctx.error, code: ctx.code };
     if (!TIME_KINDS.includes(kind)) return { ok: false, error: "Voce non valida." };
     const data = await toAcarsData(ctx.session);
     const now = new Date();
@@ -169,7 +170,7 @@ export async function setTime(
 export async function clearTime(movementId: string, kind: TimeKind): Promise<StateResult> {
   try {
     const ctx = await loadContext(movementId);
-    if (ctx.error !== undefined) return { ok: false, error: ctx.error };
+    if (ctx.error !== undefined) return { ok: false, error: ctx.error, code: ctx.code };
     if (!TIME_KINDS.includes(kind)) return { ok: false, error: "Voce non valida." };
     return { ok: true, data: await saveSession(ctx, { [kind]: null }) };
   } catch {
@@ -186,63 +187,169 @@ export type ValuesPatch = {
   hobbsEnd?: { hours: number; minutes: number } | null;
 };
 
+/**
+ * Validazione condivisa di carburante e orametro (usata da saveValues e dalla sincronizzazione della coda):
+ * restituisce il patch da scrivere oppure lancia un Error con il messaggio per l'utente.
+ */
+function buildValuesUpdate(ctx: Ctx, data: AcarsData, patch: ValuesPatch, start: boolean): Record<string, number | Date | null> {
+  const aircraft = ctx.flight.partnershipAircraft;
+  const update: Record<string, number | Date | null> = {};
+
+  const liters = (key: "fuelStartLiters" | "fuelEndLiters" | "fuelHangarStartLiters" | "fuelHangarEndLiters", label: string, hangar: boolean) => {
+    if (!(key in patch)) return;
+    const v = patch[key];
+    if (v === null || v === undefined) {
+      update[key] = null;
+      return;
+    }
+    if (!Number.isFinite(v) || v < 0 || v > MAX_TECHNICAL_LITERS || !Number.isInteger(v)) {
+      throw new ValidationError(`${label}: valore non valido.`);
+    }
+    if (hangar && !aircraft) throw new ValidationError("Il carburante in hangar riguarda solo gli aerei di società.");
+    if (aircraft) {
+      const limit = hangar ? tanksLimit(aircraft.hangarCapacityLiters) : aircraftLimit(aircraft.tankCapacityLiters);
+      if (v > limit) throw new ValidationError(`${label}: il valore massimo è ${limit}.`);
+    }
+    update[key] = v;
+  };
+  liters("fuelStartLiters", "Carburante alla partenza", false);
+  liters("fuelEndLiters", "Carburante all'arrivo", false);
+  liters("fuelHangarStartLiters", "Hangar alla partenza", true);
+  liters("fuelHangarEndLiters", "Hangar a fine volo", true);
+
+  const hobbs = (key: "hobbsStartMinutes" | "hobbsEndMinutes", p: { hours: number; minutes: number } | null | undefined, label: string) => {
+    if (p === undefined) return;
+    if (p === null) {
+      update[key] = null;
+      return;
+    }
+    const m = hobbsToMinutes(p.hours, p.minutes);
+    if (m === null) throw new ValidationError(`${label}: ore intere e minuti da 0 a 59.`);
+    update[key] = m;
+  };
+  hobbs("hobbsStartMinutes", patch.hobbsStart, "Orametro di partenza");
+  hobbs("hobbsEndMinutes", patch.hobbsEnd, "Orametro di arrivo");
+  const hs = "hobbsStartMinutes" in update ? (update.hobbsStartMinutes as number | null) : data.hobbsStartMinutes;
+  const he = "hobbsEndMinutes" in update ? (update.hobbsEndMinutes as number | null) : data.hobbsEndMinutes;
+  if (hs !== null && he !== null && he <= hs) {
+    throw new ValidationError("L'orametro di arrivo deve essere maggiore di quello di partenza.");
+  }
+
+  if (start) {
+    const fuelStart = "fuelStartLiters" in update ? update.fuelStartLiters : data.fuelStartLiters;
+    if (fuelStart === null || fuelStart === undefined) throw new ValidationError("Il carburante a bordo alla partenza è obbligatorio.");
+    if (!data.startedAt) update.startedAt = new Date();
+  }
+  return update;
+}
+
 /** Salva carburante e orametro (correggibili sempre). `start: true` = «Prosegui / Avvia volo». */
 export async function saveValues(movementId: string, patch: ValuesPatch, start = false): Promise<StateResult> {
   try {
     const ctx = await loadContext(movementId);
-    if (ctx.error !== undefined) return { ok: false, error: ctx.error };
+    if (ctx.error !== undefined) return { ok: false, error: ctx.error, code: ctx.code };
     const data = await toAcarsData(ctx.session);
-    const aircraft = ctx.flight.partnershipAircraft;
-    const update: Record<string, number | Date | null> = {};
-
-    const liters = (key: "fuelStartLiters" | "fuelEndLiters" | "fuelHangarStartLiters" | "fuelHangarEndLiters", label: string, hangar: boolean) => {
-      if (!(key in patch)) return;
-      const v = patch[key];
-      if (v === null || v === undefined) {
-        update[key] = null;
-        return;
-      }
-      if (!Number.isFinite(v) || v < 0 || v > MAX_TECHNICAL_LITERS || !Number.isInteger(v)) {
-        throw new Error(`${label}: valore non valido.`);
-      }
-      if (hangar && !aircraft) throw new Error("Il carburante in hangar riguarda solo gli aerei di società.");
-      if (aircraft) {
-        const limit = hangar ? tanksLimit(aircraft.hangarCapacityLiters) : aircraftLimit(aircraft.tankCapacityLiters);
-        if (v > limit) throw new Error(`${label}: il valore massimo è ${limit}.`);
-      }
-      update[key] = v;
-    };
-    liters("fuelStartLiters", "Carburante alla partenza", false);
-    liters("fuelEndLiters", "Carburante all'arrivo", false);
-    liters("fuelHangarStartLiters", "Hangar alla partenza", true);
-    liters("fuelHangarEndLiters", "Hangar a fine volo", true);
-
-    const hobbs = (key: "hobbsStartMinutes" | "hobbsEndMinutes", p: { hours: number; minutes: number } | null | undefined, label: string) => {
-      if (p === undefined) return;
-      if (p === null) {
-        update[key] = null;
-        return;
-      }
-      const m = hobbsToMinutes(p.hours, p.minutes);
-      if (m === null) throw new Error(`${label}: ore intere e minuti da 0 a 59.`);
-      update[key] = m;
-    };
-    hobbs("hobbsStartMinutes", patch.hobbsStart, "Orametro di partenza");
-    hobbs("hobbsEndMinutes", patch.hobbsEnd, "Orametro di arrivo");
-    const hs = "hobbsStartMinutes" in update ? (update.hobbsStartMinutes as number | null) : data.hobbsStartMinutes;
-    const he = "hobbsEndMinutes" in update ? (update.hobbsEndMinutes as number | null) : data.hobbsEndMinutes;
-    if (hs !== null && he !== null && he <= hs) {
-      throw new Error("L'orametro di arrivo deve essere maggiore di quello di partenza.");
-    }
-
-    if (start) {
-      const fuelStart = "fuelStartLiters" in update ? update.fuelStartLiters : data.fuelStartLiters;
-      if (fuelStart === null || fuelStart === undefined) throw new Error("Il carburante a bordo alla partenza è obbligatorio.");
-      if (!data.startedAt) update.startedAt = new Date();
-    }
+    const update = buildValuesUpdate(ctx, data, patch, start);
     return { ok: true, data: await saveSession(ctx, update) };
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : FAIL_MSG };
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Coda offline: sincronizzazione degli eventi accodati dal client (in ordine, idempotenti).
+// ---------------------------------------------------------------------------
+
+export type SyncResult =
+  | { ok: true; data: AcarsData; applied: string[]; failed: { id: string; code: "invalid"; error: string }[] }
+  | { ok: false; code: AcarsErrorCode; error: string; interrupted?: { data: AcarsData; applied: string[] } };
+
+const FUTURE_TOLERANCE_MS = 10 * 60 * 1000;
+// Finestra di validità di un orario rispetto alla DATA DEL VOLO (non rispetto a «adesso»: gli eventi arrivano in ritardo).
+const WINDOW_BEFORE_MS = 12 * 60 * 60 * 1000;
+const WINDOW_AFTER_MS = 36 * 60 * 60 * 1000;
+
+/** Validazione condivisa di un istante: non nel futuro (+10 min), nella finestra attorno alla data del volo, catena coerente. */
+function validateInstant(kind: TimeKind, at: Date, flightDate: Date, data: AcarsData, now: Date): string | null {
+  if (Number.isNaN(at.getTime())) return "Orario non valido.";
+  if (at.getTime() > now.getTime() + FUTURE_TOLERANCE_MS) return "L'orario non può essere nel futuro.";
+  if (at.getTime() < flightDate.getTime() - WINDOW_BEFORE_MS || at.getTime() > flightDate.getTime() + WINDOW_AFTER_MS) {
+    return "L'orario è troppo lontano dalla data del volo.";
+  }
+  const check = checkTimes({ ...data, [kind]: at.toISOString() });
+  return check.errors[0] ?? null;
+}
+
+/**
+ * Applica in ordine gli eventi della coda. Ogni evento è idempotente (imposta un valore, non lo somma): se la risposta
+ * si perde il client lo rimanda e il risultato non cambia. Conflitto: ogni evento porta il valore base che il client
+ * vedeva (`expected`); è un conflitto solo se il valore sul server è diverso sia dal base sia dal nuovo valore (se è già
+ * uguale al nuovo, l'evento è già applicato). Codici: auth = fermarsi e conservare la coda; network = riprovare più tardi
+ * (un guasto a metà lotto restituisce comunque `interrupted` con gli eventi già applicati); invalid = l'evento non è
+ * applicabile e resta visibile (se riguarda tutto il volo, è terminale).
+ */
+export async function syncAcarsEvents(movementId: string, events: unknown[]): Promise<SyncResult> {
+  let data: AcarsData | null = null;
+  const applied: string[] = [];
+  try {
+    const ctx = await loadContext(movementId);
+    if (ctx.error !== undefined) return { ok: false, code: ctx.code, error: ctx.error };
+    const list: QueuedEvent[] = parseQueuedEvents(events).slice(0, MAX_QUEUE_EVENTS);
+    data = await toAcarsData(ctx.session);
+    const flightDate = ctx.movement.date;
+    const failed: { id: string; code: "invalid"; error: string }[] = [];
+
+    const same = (cur: unknown, v: unknown, isTime: boolean) =>
+      isTime && cur && v ? new Date(String(cur)).getTime() === new Date(String(v)).getTime() : cur === v;
+    // Vero se il server ha già un valore che non è né quello atteso dal client né quello nuovo.
+    const conflicts = (ev: QueuedEvent, key: string, next: unknown, isTime: boolean) => {
+      if (ev.force || !ev.expected || !(key in ev.expected)) return false;
+      const cur = (data as Record<string, unknown>)[key] ?? null;
+      return !same(cur, next, isTime) && !same(cur, ev.expected[key], isTime);
+    };
+
+    for (const ev of list) {
+      try {
+        const now = new Date();
+        if (ev.op === "time") {
+          const at = new Date(ev.at);
+          if (same(data[ev.kind], at.toISOString(), true)) {
+            applied.push(ev.id);
+            continue;
+          }
+          const bad = validateInstant(ev.kind, at, flightDate, data, now);
+          if (bad) throw new ValidationError(bad);
+          if (conflicts(ev, ev.kind, at.toISOString(), true)) {
+            throw new ValidationError("Sul server risulta già un orario diverso: scegli Riprova per sovrascrivere o Elimina.");
+          }
+          data = await saveSession(ctx, { [ev.kind]: at });
+        } else if (ev.op === "clearTime") {
+          if (!TIME_KINDS.includes(ev.kind)) throw new ValidationError("Voce non valida.");
+          if (data[ev.kind] === null) {
+            applied.push(ev.id);
+            continue;
+          }
+          if (conflicts(ev, ev.kind, null, true)) {
+            throw new ValidationError("Sul server risulta un orario diverso da quello visto: scegli Riprova per cancellarlo o Elimina.");
+          }
+          data = await saveSession(ctx, { [ev.kind]: null });
+        } else {
+          const update = buildValuesUpdate(ctx, data, ev.patch, ev.start);
+          if (ev.start && update.startedAt) update.startedAt = new Date(ev.createdAt);
+          const clash = Object.entries(update).some(([k, v]) => k !== "startedAt" && conflicts(ev, k, v, false));
+          if (clash) throw new ValidationError("Sul server risultano valori diversi: scegli Riprova per sovrascrivere o Elimina.");
+          data = await saveSession(ctx, update);
+        }
+        applied.push(ev.id);
+      } catch (e) {
+        if (!(e instanceof ValidationError)) throw e;
+        failed.push({ id: ev.id, code: "invalid", error: e.message });
+      }
+    }
+    return { ok: true, data, applied, failed };
+  } catch {
+    // Guasto a metà lotto: gli eventi già applicati restano applicati e il client li toglie dalla coda.
+    return { ok: false, code: "network", error: FAIL_MSG, ...(data && applied.length > 0 ? { interrupted: { data, applied } } : {}) };
   }
 }
 
