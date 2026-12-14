@@ -9,17 +9,19 @@ import {
   clearTime,
   dismissAcars,
   finalizeFlight,
+  newLeg,
   saveValues,
   setNextReport,
   setTime,
   syncAcarsEvents,
+  undoLeg,
   type FinalizeResult,
   type ValuesPatch,
 } from "@/app/acars/actions";
 import AcarsGpxBlock from "@/components/acars-gpx-block";
 import { AcarsKeypad } from "@/components/acars-keypad";
 import { AcarsSheet, type SheetField } from "@/components/acars-sheet";
-import { canConfirm, checkTimes, hobbsToMinutes, phaseOf, resolveTypedTime, splitHobbs, type AcarsData, type TimeKind } from "@/lib/acars-states";
+import { allLegs, canConfirm, checkTimes, flightEnRouteLiters, hobbsToMinutes, ownRefuelLiters, resolveTypedTime, splitHobbs, stateOf, type AcarsData, type TimeKind } from "@/lib/acars-states";
 import {
   MAX_QUEUE_EVENTS,
   applyQueue,
@@ -60,17 +62,31 @@ type Props = {
 
 type Sheet =
   | { type: "start" }
+  | { type: "legStart" }
+  | { type: "newLeg" }
   | { type: "arrival" }
-  | { type: "hobbsStart" }
   | { type: "time"; kind: TimeKind }
   | { type: "refuel"; when: "before" | "after" };
 
 const TIME_ROWS: Array<{ kind: TimeKind; label: string }> = [
-  { kind: "engineOn", label: "Motore acceso" },
-  { kind: "takeoffAt", label: "Decollo" },
-  { kind: "landingAt", label: "Atterraggio" },
-  { kind: "engineOff", label: "Motore spento" },
+  { kind: "engineOn", label: "Engine Start" },
+  { kind: "takeoffAt", label: "Take-off" },
+  { kind: "landingAt", label: "Landed" },
+  { kind: "engineOff", label: "Engine Off" },
 ];
+
+// Stato corrente -> azione che porta al successivo (pulsante unico) e stato di arrivo.
+const NEXT_ACTION: Record<string, { label: string; kind: TimeKind } | undefined> = {
+  Departure: { label: "Take-off", kind: "takeoffAt" },
+  Enroute: { label: "Landed", kind: "landingAt" },
+  Landed: { label: "Engine Off", kind: "engineOff" },
+};
+const BACK_KIND: Record<string, TimeKind | undefined> = {
+  Departure: "engineOn",
+  Enroute: "takeoffAt",
+  Landed: "landingAt",
+  Parking: "engineOff",
+};
 
 const romeHm = (iso: string | null) => (iso ? formatDateTimeInput(iso).slice(11) : "");
 const fmtHobbs = (m: number | null) => {
@@ -140,7 +156,10 @@ export function AcarsPanel(props: Props) {
   const [summary, setSummary] = useState(false);
   const [confirmArmed, setConfirmArmed] = useState(false);
   const [finalResult, setFinalResult] = useState<FinalizeResult | null>(null);
-  const phase = phaseOf(data);
+  const st = stateOf(data);
+  const [backArmed, setBackArmed] = useState(false);
+  const [editTimes, setEditTimes] = useState(false);
+  const [tanksArmed, setTanksArmed] = useState(false);
 
   const [mounted, setMounted] = useState(false);
   const [nowMs, setNowMs] = useState(0);
@@ -311,8 +330,15 @@ export function AcarsPanel(props: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  useEffect(() => {
+    if (!backArmed) return;
+    const id = setTimeout(() => setBackArmed(false), 4000);
+    return () => clearTimeout(id);
+  }, [backArmed]);
+
   const openSheet = (next: Sheet) => {
     setSheetError(null);
+    setTanksArmed(false);
     if (next.type === "refuel") {
       const atBase = next.when === "before" ? takeoffAtBase : arrivalAtBase;
       setRefuelMode(isCompany && atBase ? "tanks" : "own");
@@ -322,6 +348,7 @@ export function AcarsPanel(props: Props) {
   const closeSheet = () => {
     setSheet(null);
     setSheetError(null);
+    setTanksArmed(false);
   };
 
   const commitQueue = (next: QueuedEvent[]) => {
@@ -424,61 +451,67 @@ export function AcarsPanel(props: Props) {
   const deleteEvent = (id: string) => commitQueue(queueRef.current.filter((e) => e.id !== id));
 
   /**
-   * Azione che si può accodare (orari, avvio, carburante, orametro). Con coda vuota va online come sempre; se la rete manca
-   * (o la sessione è scaduta) l'evento entra in coda e la vista lo mostra subito. Con coda piena si accoda direttamente,
+   * Azione che si può accodare (orari, tratte, avvio, carburante, orametro). Con coda vuota va online come sempre; se la rete
+   * manca (o la sessione è scaduta) l'evento entra in coda e la vista lo mostra subito. Con coda piena si accoda direttamente,
    * per non perdere l'ordine. `build` risolve l'evento lato client (orari digitati compresi) o restituisce un errore.
+   * Ritorna true se l'evento è stato salvato o accodato.
    */
-  const doEvent = (
+  const execEvent = async (
     build: () => EventSpec | string,
-    online: () => Promise<{ ok: true; data: AcarsData } | { ok: false; error: string; code?: string }>,
-    onOk?: () => void
-  ) => {
+    online: () => Promise<{ ok: true; data: AcarsData } | { ok: false; error: string; code?: string }>
+  ): Promise<boolean> => {
+    const enqueue = (): boolean => {
+      const spec = build();
+      if (typeof spec === "string") {
+        setSheetError(spec);
+        if (!sheet) setError(spec);
+        return false;
+      }
+      if (queueRef.current.length >= MAX_QUEUE_EVENTS) {
+        const msg = "Troppi eventi in attesa: aspetta la connessione.";
+        setSheetError(msg);
+        if (!sheet) setError(msg);
+        return false;
+      }
+      const ev = { ...spec, expected: expectedFor(spec, data), id: newEventId(), createdAt: new Date(Date.now() + offsetRef.current).toISOString() } as QueuedEvent;
+      commitQueue([...queueRef.current, ev]);
+      setError(null);
+      nextTryRef.current = 0;
+      void syncNow();
+      return true;
+    };
+    if (queueRef.current.length > 0) return enqueue();
+    try {
+      const res = await online();
+      if (!res.ok) {
+        if (res.code === "auth") {
+          const ok = enqueue();
+          if (ok) setAuthBlocked(true);
+          return ok;
+        }
+        setSheetError(res.error);
+        setError(sheet ? null : res.error);
+        return false;
+      }
+      setServerData(res.data);
+      setError(null);
+      return true;
+    } catch {
+      return enqueue();
+    }
+  };
+  type Step = { build: () => EventSpec | string; online: () => Promise<{ ok: true; data: AcarsData } | { ok: false; error: string; code?: string }> };
+  /** Uno o più eventi in sequenza (si ferma al primo che fallisce); `onOk` solo se tutti sono andati. */
+  const doEvents = (steps: Step[], onOk?: () => void) => {
     setSheetError(null);
     startTransition(async () => {
-      const enqueue = (): boolean => {
-        const spec = build();
-        if (typeof spec === "string") {
-          setSheetError(spec);
-          if (!sheet) setError(spec);
-          return false;
-        }
-        if (queueRef.current.length >= MAX_QUEUE_EVENTS) {
-          const msg = "Troppi eventi in attesa: aspetta la connessione.";
-          setSheetError(msg);
-          if (!sheet) setError(msg);
-          return false;
-        }
-        const ev = { ...spec, expected: expectedFor(spec, data), id: newEventId(), createdAt: new Date(Date.now() + offsetRef.current).toISOString() } as QueuedEvent;
-        commitQueue([...queueRef.current, ev]);
-        setError(null);
-        onOk?.();
-        nextTryRef.current = 0;
-        void syncNow();
-        return true;
-      };
-      if (queueRef.current.length > 0) {
-        enqueue();
-        return;
+      for (const step of steps) {
+        if (!(await execEvent(step.build, step.online))) return;
       }
-      try {
-        const res = await online();
-        if (!res.ok) {
-          if (res.code === "auth") {
-            if (enqueue()) setAuthBlocked(true);
-            return;
-          }
-          setSheetError(res.error);
-          setError(sheet ? null : res.error);
-          return;
-        }
-        setServerData(res.data);
-        setError(null);
-        onOk?.();
-      } catch {
-        enqueue();
-      }
+      onOk?.();
     });
   };
+  const doEvent = (build: Step["build"], online: Step["online"], onOk?: () => void) => doEvents([{ build, online }], onOk);
 
   const nowIso = () => new Date(Date.now() + offsetRef.current).toISOString();
   const timeNow = (kind: TimeKind) =>
@@ -491,16 +524,15 @@ export function AcarsPanel(props: Props) {
       () => {
         // Stessa risoluzione del server (giorno del volo, mezzanotte, non nel futuro), ma sul dispositivo.
         const order: TimeKind[] = ["engineOn", "takeoffAt", "landingAt", "engineOff"];
-        const prevIso = order.slice(0, order.indexOf(kind)).map((k) => data[k]).filter(Boolean).pop() ?? null;
+        const prevIso = order.slice(0, order.indexOf(kind)).map((k) => data[k]).filter(Boolean).pop() ?? data.legs[data.legs.length - 1]?.engineOff ?? null;
         const r = resolveTypedTime(String(hhmm ?? ""), new Date(flightDateIso), prevIso ? new Date(prevIso) : null, new Date(Date.now() + offsetRef.current));
         return r.ok ? { op: "time", kind, at: r.at.toISOString() } : r.error;
       },
       () => setTime(movementId, kind, "typed", hhmm),
       onOk
     );
-  const valuesEvent = (patch: ValuesPatch, start: boolean, onOk?: () => void) =>
-    doEvent(
-      () => {
+  const valuesStep = (patch: ValuesPatch, start: boolean): Step => ({
+    build: () => {
         for (const h of [patch.hobbsStart, patch.hobbsEnd]) {
           if (h && hobbsToMinutes(h.hours, h.minutes) === null) return "Orametro: ore intere e minuti da 0 a 59.";
         }
@@ -509,10 +541,48 @@ export function AcarsPanel(props: Props) {
           if (fuel === null || fuel === undefined) return "Il carburante a bordo alla partenza è obbligatorio.";
         }
         return { op: "values", patch, start };
-      },
-      () => saveValues(movementId, patch, start),
-      onOk
-    );
+    },
+    online: () => saveValues(movementId, patch, start),
+  });
+  const valuesEvent = (patch: ValuesPatch, start: boolean, onOk?: () => void) => doEvents([valuesStep(patch, start)], onOk);
+  const timeNowStep = (kind: TimeKind): Step => ({
+    build: () => ({ op: "time", kind, at: nowIso() }),
+    online: () => setTime(movementId, kind, "now"),
+  });
+  const newLegStep = (fuel: number | null): Step => {
+    const legIndex = data.legs.length;
+    return {
+      build: () => (fuel === null ? "Il carburante a bordo alla partenza è obbligatorio." : { op: "newLeg", legIndex, at: nowIso(), fuelStartLiters: fuel }),
+      online: () => newLeg(movementId, legIndex, fuel),
+    };
+  };
+  // Back (doppio tocco, 4 s): cancella l'ultimo orario della tratta; da Departure di una tratta successiva riapre la precedente.
+  const goBack = () => {
+    const kind = BACK_KIND[st];
+    if (!kind) return;
+    if (!backArmed) {
+      setBackArmed(true);
+      return;
+    }
+    setBackArmed(false);
+    if (st === "Departure" && data.legs.length > 0) {
+      const legIndex = data.legs.length - 1;
+      doEvent(() => ({ op: "undoLeg", legIndex }), () => undoLeg(movementId, legIndex));
+    } else {
+      doEvent(() => ({ op: "clearTime", kind }), () => clearTime(movementId, kind));
+    }
+  };
+  const engineStart = () => {
+    if (st === "Parking") {
+      if (data.fuelEndLiters === null) {
+        setError("Arrival fuel is missing: enter the arrival data before Engine Start.");
+        openSheet({ type: "arrival" });
+        return;
+      }
+      openSheet({ type: "newLeg" });
+    } else if (!data.startedAt) openSheet({ type: "start" });
+    else timeNow("engineOn");
+  };
   const submitHobbs = (h: string | undefined, m: string | undefined) => {
     if ((h ?? "") === "" && (m ?? "") === "") return null;
     return { hours: Number(h || 0), minutes: Number(m || 0) };
@@ -523,17 +593,18 @@ export function AcarsPanel(props: Props) {
     if (sheet.type === "time") {
       timeTyped(sheet.kind, values.time, closeSheet);
     } else if (sheet.type === "start") {
-      valuesEvent(
-        {
-          fuelStartLiters: toNum(values.fuel),
-          ...(isCompany ? { fuelHangarStartLiters: toNum(values.hangar) } : {}),
-          hobbsStart: submitHobbs(values.hobbsH, values.hobbsM),
-        },
-        true,
-        closeSheet
-      );
-    } else if (sheet.type === "hobbsStart") {
-      valuesEvent({ hobbsStart: submitHobbs(values.hobbsH, values.hobbsM) }, false, closeSheet);
+      const patch: ValuesPatch = {
+        fuelStartLiters: toNum(values.fuel),
+        ...(isCompany ? { fuelHangarStartLiters: toNum(values.hangar) } : {}),
+        hobbsStart: submitHobbs(values.hobbsH, values.hobbsM),
+      };
+      // Primo Engine Start: dati di partenza (avvio volo) + orario di accensione. Se già avviato sono solo correzioni.
+      if (!data.startedAt) doEvents([valuesStep(patch, true), timeNowStep("engineOn")], closeSheet);
+      else valuesEvent(patch, false, closeSheet);
+    } else if (sheet.type === "legStart") {
+      valuesEvent({ fuelStartLiters: toNum(values.fuel) }, false, closeSheet);
+    } else if (sheet.type === "newLeg") {
+      doEvents([newLegStep(toNum(values.fuel))], closeSheet);
     } else if (sheet.type === "arrival") {
       valuesEvent(
         {
@@ -546,6 +617,11 @@ export function AcarsPanel(props: Props) {
       );
     } else if (sheet.type === "refuel") {
       const liters = Number(values.liters);
+      // Taniche a una tappa fuori base: conferma inline (secondo tocco), niente confirm() nativo.
+      if (refuelMode === "tanks" && st === "Parking" && (data.legs.length > 0 || !arrivalAtBase) && !tanksArmed) {
+        setTanksArmed(true);
+        return;
+      }
       startTransition(async () => {
         try {
           const res = await addRefuel(movementId, {
@@ -604,19 +680,28 @@ export function AcarsPanel(props: Props) {
       return { title: row?.label ?? "Orario", submit: "Invio", fields: [{ key: "time", label: "Orario (HH:MM)", kind: "time", initial: romeHm(data[sheet.kind]) }] };
     }
     if (sheet.type === "start") {
+      const first = !data.startedAt;
       const fields: SheetField[] = [
         { key: "fuel", label: "A bordo", kind: "int", unit: "L", initial: data.fuelStartLiters !== null ? String(data.fuelStartLiters) : defaults.onboard !== null ? String(Math.round(defaults.onboard)) : "", hint: data.enRouteLiters ? "Prima del rifornimento senza taniche" : undefined },
       ];
       if (isCompany) fields.push({ key: "hangar", label: "Hangar", kind: "int", unit: "L", optional: true, initial: data.fuelHangarStartLiters !== null ? String(data.fuelHangarStartLiters) : defaults.hangar !== null ? String(Math.round(defaults.hangar)) : "" });
       fields.push(...hobbsFields(data.hobbsStartMinutes ?? suggestedHobbsStartMinutes, "Orametro"));
-      return { title: phase === "PRE" ? "Avvia volo" : "Dati di partenza", submit: phase === "PRE" ? "Avvia" : "Salva", fields };
+      return { title: first ? "Engine Start" : "Departure data", submit: first ? "Engine Start" : "Salva", fields };
     }
-    if (sheet.type === "hobbsStart") {
-      return { title: "Orametro di partenza", submit: "Salva", fields: hobbsFields(data.hobbsStartMinutes ?? suggestedHobbsStartMinutes, "Orametro") };
+    if (sheet.type === "legStart") {
+      return { title: "Departure data", submit: "Salva", fields: [{ key: "fuel", label: "A bordo (partenza)", kind: "int", unit: "L", initial: data.fuelStartLiters !== null ? String(data.fuelStartLiters) : "" }] };
+    }
+    if (sheet.type === "newLeg") {
+      const guess = data.fuelEndLiters !== null ? String(data.fuelEndLiters) : "";
+      return {
+        title: `Engine Start (leg ${data.legs.length + 2})`,
+        submit: "Engine Start",
+        fields: [{ key: "fuel", label: "A bordo (partenza)", kind: "int", unit: "L", initial: guess, hint: "Dopo il rifornimento alla tappa" }],
+      };
     }
     if (sheet.type === "arrival") {
       const fields: SheetField[] = [
-        { key: "fuel", label: "A bordo (arrivo)", kind: "int", unit: "L", initial: data.fuelEndLiters !== null ? String(data.fuelEndLiters) : "", hint: data.enRouteLiters ? "Dopo il rifornimento senza taniche" : "Prima di un rifornimento da taniche" },
+        { key: "fuel", label: "A bordo (arrivo)", kind: "int", unit: "L", initial: data.fuelEndLiters !== null ? String(data.fuelEndLiters) : "", hint: "I rifornimenti fatti dopo aver salvato questo valore non contano nel consumo" },
       ];
       if (isCompany) fields.push({ key: "hangar", label: "Hangar (fine)", kind: "int", unit: "L", optional: true, initial: data.fuelHangarEndLiters !== null ? String(data.fuelHangarEndLiters) : "" });
       fields.push(...hobbsFields(data.hobbsEndMinutes, "Orametro", data.hobbsStartMinutes));
@@ -633,7 +718,8 @@ export function AcarsPanel(props: Props) {
     }
     return {
       title: sheet.when === "before" ? "Rifornimento prima del decollo" : "Rifornimento dopo l'atterraggio",
-      submit: "Registra",
+      submit: tanksArmed ? "Yes, use tanks" : "Registra",
+      notice: tanksArmed ? "Tanks are normally available only at base. Are you sure?" : undefined,
       fields,
       modes: isCompany ? [{ key: "tanks", label: "Con taniche di società" }, { key: "own", label: "Senza taniche" }] : undefined,
     };
@@ -646,16 +732,21 @@ export function AcarsPanel(props: Props) {
     instructorMinutes: props.instructorMinutes,
   });
   const timeWarnings = checkTimes(data).warnings;
-  const burn = realBurnLiters({ fuelStartLiters: data.fuelStartLiters, fuelEnRouteLiters: data.enRouteLiters, fuelEndLiters: data.fuelEndLiters });
+  const legsAll = allLegs(data);
+  // Consumo del volo: primo carburante di partenza + rifornimenti (esterni e da taniche alle tappe) - ultimo di arrivo = somma per tratta.
+  const burn = realBurnLiters({ fuelStartLiters: legsAll[0].fuelStartLiters, fuelEnRouteLiters: flightEnRouteLiters(data), fuelEndLiters: data.fuelEndLiters });
   const durationMin = data.hobbsStartMinutes !== null && data.hobbsEndMinutes !== null ? data.hobbsEndMinutes - data.hobbsStartMinutes : null;
 
   // Cosa è ancora in attesa (solo eventi senza errore definitivo), per l'icona accanto ai valori.
   const waiting = queue.filter((e) => !e.error);
-  const waitingKinds = new Set(waiting.flatMap((e) => (e.op === "values" ? [] : [e.kind])));
+  const waitingKinds = new Set(waiting.flatMap((e) => (e.op === "values" || e.op === "newLeg" || e.op === "undoLeg" ? [] : [e.kind])));
+  const waitingLeg = waiting.some((e) => e.op === "newLeg" || e.op === "undoLeg");
   const waitingStart = waiting.some((e) => e.op === "values" && (e.start || "fuelStartLiters" in e.patch || "fuelHangarStartLiters" in e.patch || "hobbsStart" in e.patch));
   const waitingEnd = waiting.some((e) => e.op === "values" && ("fuelEndLiters" in e.patch || "fuelHangarEndLiters" in e.patch || "hobbsEnd" in e.patch));
   const eventLabel = (e: QueuedEvent) => {
     if (e.op === "values") return e.start ? "Avvio volo" : "Carburante e orametro";
+    if (e.op === "newLeg") return `Engine Start (leg ${e.legIndex + 2})`;
+    if (e.op === "undoLeg") return `Back to leg ${e.legIndex + 1}`;
     const row = TIME_ROWS.find((r) => r.kind === e.kind)?.label ?? "Orario";
     return e.op === "clearTime" ? `${row} (cancellazione)` : `${row} ${romeHm(e.at)}`;
   };
@@ -761,12 +852,20 @@ export function AcarsPanel(props: Props) {
           <div className="acars-summary">
             <h2>Riepilogo</h2>
             <ul>
-              {TIME_ROWS.map((r) => (
-                <li key={r.kind}><span>{r.label}</span><b>{romeHm(data[r.kind]) || "—"}</b></li>
+              {legsAll.map((l, i) => (
+                <li key={i} className="acars-summary-leg">
+                  <span>{legsAll.length > 1 ? `Leg ${i + 1}` : "Tratta"}</span>
+                  <b>
+                    {[l.engineOn, l.takeoffAt, l.landingAt, l.engineOff].map((t) => romeHm(t) || "—").join(" · ")}
+                    {" | "}
+                    {fmtL(l.fuelStartLiters)} → {fmtL(i < data.legs.length ? l.fuelEndLiters : data.fuelEndLiters)}
+                    {l.refuelTanksLiters > 0 ? ` | taniche ${l.refuelTanksLiters} L` : ""}
+                    {l.refuelOwnLiters > 0 ? ` | esterno ${l.refuelOwnLiters} L` : ""}
+                    {(i < data.legs.length ? l.refuelAfterArrivalLiters : data.stopAfterLiters) > 0 ? ` | dopo arrivo ${i < data.legs.length ? l.refuelAfterArrivalLiters : data.stopAfterLiters} L` : ""}
+                  </b>
+                </li>
               ))}
-              <li><span>Carburante partenza</span><b>{fmtL(data.fuelStartLiters)}</b></li>
-              <li><span>Rifornimento senza taniche</span><b>{fmtL(data.enRouteLiters)}{data.enRoutePricePaid ? ` (${data.enRoutePricePaid.toFixed(2)} euro)` : ""}</b></li>
-              <li><span>Carburante arrivo</span><b>{fmtL(data.fuelEndLiters)}</b></li>
+              <li><span>Rifornimento senza taniche</span><b>{fmtL(ownRefuelLiters(data) > 0 ? ownRefuelLiters(data) : null)}{data.enRoutePricePaid ? ` (${data.enRoutePricePaid.toFixed(2)} euro)` : ""}</b></li>
               {isCompany ? (
                 <>
                   <li><span>Hangar partenza</span><b>{fmtL(data.fuelHangarStartLiters)}</b></li>
@@ -802,72 +901,94 @@ export function AcarsPanel(props: Props) {
             ) : null}
             <div className="acars-summary-actions">
               <button type="button" className="acars-quick" disabled={pending || queue.length > 0} onClick={doFinalize}>
-                {confirmArmed ? "Tocca ancora per confermare" : "Conferma e chiudi"}
+                {confirmArmed ? "Tocca ancora per confermare" : "Confirm and close"}
               </button>
               <button type="button" className="acars-cancel" onClick={() => { setSummary(false); setConfirmArmed(false); setFinalResult(null); }}>
                 Indietro
               </button>
             </div>
           </div>
-        ) : phase === "PRE" ? (
-          <div className="acars-pre">
-            <button type="button" className="acars-big" onClick={() => openSheet({ type: "refuel", when: "before" })}>
-              Registra rifornimento
-            </button>
-            <button type="button" className="acars-big acars-big-primary" onClick={() => openSheet({ type: "start" })}>
-              Prosegui / Avvia volo
-            </button>
-          </div>
-        ) : (
-          <>
+        ) : editTimes ? (
+          <div className="acars-edit-times">
+            <h2>Edit times{data.legs.length > 0 ? ` (leg ${data.legs.length + 1})` : ""}</h2>
             {TIME_ROWS.map((r) => (
               <div key={r.kind} className="acars-row">
                 <button type="button" className="acars-row-main" onClick={() => openSheet({ type: "time", kind: r.kind })}>
                   <span>{r.label}</span>
                   <b>{romeHm(data[r.kind]) || "--:--"}{waitingKinds.has(r.kind) ? <> <PendingIcon /></> : null}</b>
                 </button>
-                <button type="button" className="acars-now" disabled={pending} onClick={() => timeNow(r.kind)}>
-                  ADESSO
-                </button>
               </div>
             ))}
-            <div className="acars-row">
-              <button type="button" className="acars-row-main" onClick={() => openSheet({ type: "start" })}>
-                <span>Partenza</span>
-                <b>{fmtL(data.fuelStartLiters)} · orametro {fmtHobbs(data.hobbsStartMinutes)}{waitingStart ? <> <PendingIcon /></> : null}</b>
-              </button>
+            <button type="button" className="acars-cancel" onClick={() => setEditTimes(false)}>Back</button>
+          </div>
+        ) : (
+          <>
+            <div className="acars-state" aria-live="polite">
+              <span className="acars-state-label">{st}</span>
+              {data.legs.length > 0 ? <span className="acars-state-leg">Leg {data.legs.length + 1}</span> : null}
+              {waitingKinds.size > 0 || waitingLeg ? <PendingIcon /> : null}
             </div>
-            <div className="acars-row">
-              <button type="button" className="acars-row-main" onClick={() => openSheet({ type: "arrival" })}>
-                <span>Arrivo</span>
-                <b>{fmtL(data.fuelEndLiters)} · orametro {fmtHobbs(data.hobbsEndMinutes)}{waitingEnd ? <> <PendingIcon /></> : null}</b>
-              </button>
-            </div>
-            {data.enRouteLiters ? (
-              <div className="acars-row acars-row-info">Rifornito senza taniche: {data.enRouteLiters} L</div>
+            {queue.length > 0 && (st === "Preflight" || st === "Parking") ? (
+              <div className="acars-row acars-row-info">Sync pending events first (refuel needs the server).</div>
             ) : null}
-            <button type="button" className="acars-big" onClick={() => openSheet({ type: "refuel", when: phase === "ARRIVATO" ? "after" : "before" })}>
-              Rifornimento
-            </button>
-            {phase === "ARRIVATO" ? (
-              <button
-                type="button"
-                className="acars-big"
-                disabled={pending}
-                onClick={() =>
-                  doEvent(
-                    () => ({ op: "clearTime", kind: "landingAt" }),
-                    () => clearTime(movementId, "landingAt")
-                  )
-                }
-              >
-                Ridecolla (tappa successiva)
+            {st === "Preflight" ? (
+              <>
+                <button type="button" className="acars-big" disabled={queue.length > 0} onClick={() => openSheet({ type: "refuel", when: "before" })}>
+                  Rifornimento
+                </button>
+                <button type="button" className="acars-big acars-big-primary" disabled={pending} onClick={engineStart}>
+                  Engine Start
+                </button>
+              </>
+            ) : null}
+            {NEXT_ACTION[st] ? (
+              <button type="button" className="acars-big acars-big-primary" disabled={pending} onClick={() => timeNow(NEXT_ACTION[st]!.kind)}>
+                {NEXT_ACTION[st]!.label}
               </button>
             ) : null}
-            {phase === "ARRIVATO" ? (
-              <button type="button" className="acars-big acars-big-primary" onClick={() => setSummary(true)}>
-                Riepilogo
-              </button>
+            {st === "Parking" ? (
+              <>
+                <button type="button" className="acars-big acars-big-primary" disabled={pending} onClick={engineStart}>
+                  Engine Start
+                </button>
+                <button type="button" className="acars-big" disabled={queue.length > 0} onClick={() => openSheet({ type: "refuel", when: "after" })}>
+                  Rifornimento
+                </button>
+                <button type="button" className="acars-big" onClick={() => setSummary(true)}>
+                  Confirm and close
+                </button>
+              </>
+            ) : null}
+            {st === "Departure" ? (
+              <div className="acars-row">
+                <button type="button" className="acars-row-main" onClick={() => openSheet({ type: data.legs.length > 0 ? "legStart" : "start" })}>
+                  <span>Departure data</span>
+                  <b>{fmtL(data.fuelStartLiters)}{data.legs.length === 0 ? ` · orametro ${fmtHobbs(data.hobbsStartMinutes)}` : ""}{waitingStart ? <> <PendingIcon /></> : null}</b>
+                </button>
+              </div>
+            ) : null}
+            {st === "Landed" || st === "Parking" ? (
+              <div className="acars-row">
+                <button type="button" className="acars-row-main" onClick={() => openSheet({ type: "arrival" })}>
+                  <span>Arrival data</span>
+                  <b>{fmtL(data.fuelEndLiters)} · orametro {fmtHobbs(data.hobbsEndMinutes)}{waitingEnd ? <> <PendingIcon /></> : null}</b>
+                </button>
+              </div>
+            ) : null}
+            {ownRefuelLiters(data) > 0 ? (
+              <div className="acars-row acars-row-info">Rifornito senza taniche: {ownRefuelLiters(data)} L</div>
+            ) : null}
+            {st !== "Preflight" || data.startedAt ? (
+              <div className="acars-row acars-row-small">
+                {BACK_KIND[st] ? (
+                  <button type="button" className="acars-cancel acars-small-btn" disabled={pending} onClick={goBack}>
+                    {backArmed ? "Tap again to confirm" : "Back"}
+                  </button>
+                ) : null}
+                <button type="button" className="acars-cancel acars-small-btn" onClick={() => setEditTimes(true)}>
+                  Edit times
+                </button>
+              </div>
             ) : null}
           </>
         )}
@@ -910,8 +1031,12 @@ export function AcarsPanel(props: Props) {
                 pending={pending}
                 error={sheetError}
                 modes={cfg.modes}
+                notice={cfg.notice}
                 mode={refuelMode}
-                onModeChange={(m) => setRefuelMode(m === "tanks" ? "tanks" : "own")}
+                onModeChange={(m) => {
+                  setTanksArmed(false);
+                  setRefuelMode(m === "tanks" ? "tanks" : "own");
+                }}
                 onSubmit={submitSheet}
                 onCancel={closeSheet}
               />

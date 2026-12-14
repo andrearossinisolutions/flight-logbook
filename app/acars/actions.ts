@@ -5,8 +5,17 @@ import type { AcarsSession } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { getSessionFromCookie } from "@/lib/auth";
 import {
+  acarsDataFromSession,
   canConfirm,
+  checkLegChain,
   checkTimes,
+  flightEnRouteLiters,
+  ownRefuelLiters,
+  flightTimes,
+  serializeLegs,
+  stateOf,
+  startNextLeg,
+  undoNextLeg,
   hobbsToMinutes,
   refuelInstant,
   resolveTypedTime,
@@ -87,22 +96,7 @@ type StateResult = { ok: true; data: AcarsData } | { ok: false; error: string; c
 const FAIL_MSG = "Salvataggio non riuscito. Riprova.";
 
 async function toAcarsData(session: AcarsSession | null): Promise<AcarsData> {
-  const iso = (d: Date | null | undefined) => (d ? d.toISOString() : null);
-  return {
-    startedAt: iso(session?.startedAt),
-    engineOn: iso(session?.engineOn),
-    takeoffAt: iso(session?.takeoffAt),
-    landingAt: iso(session?.landingAt),
-    engineOff: iso(session?.engineOff),
-    hobbsStartMinutes: session?.hobbsStartMinutes ?? null,
-    hobbsEndMinutes: session?.hobbsEndMinutes ?? null,
-    fuelStartLiters: session?.fuelStartLiters ?? null,
-    fuelEndLiters: session?.fuelEndLiters ?? null,
-    fuelHangarStartLiters: session?.fuelHangarStartLiters ?? null,
-    fuelHangarEndLiters: session?.fuelHangarEndLiters ?? null,
-    enRouteLiters: session?.enRouteLiters ?? null,
-    enRoutePricePaid: session?.enRoutePricePaid ?? null,
-  };
+  return acarsDataFromSession(session);
 }
 
 async function loadContext(movementId: string) {
@@ -134,6 +128,68 @@ async function saveSession(ctx: Ctx, patch: Partial<Omit<AcarsSession, "id" | "f
   return toAcarsData(saved);
 }
 
+/** Colonne da scrivere per portare la sessione allo stato `next` quando cambia la tratta corrente (nuova tratta / annullo). */
+function legsPatch(next: AcarsData) {
+  const d = (v: string | null) => (v ? new Date(v) : null);
+  return {
+    legsJson: serializeLegs(next),
+    engineOn: d(next.engineOn),
+    takeoffAt: d(next.takeoffAt),
+    landingAt: d(next.landingAt),
+    engineOff: d(next.engineOff),
+    fuelStartLiters: next.fuelStartLiters,
+    fuelEndLiters: next.fuelEndLiters,
+  };
+}
+
+/** Controlli per l'Engine Start di una nuova tratta: la tratta corrente deve essere in Parking con il carburante di arrivo. */
+function checkNewLeg(data: AcarsData, fuelStart: number | null | undefined, at: Date, ctx: Ctx): void {
+  if (stateOf(data) !== "Parking") throw new ValidationError("Nuova tratta: serve prima Engine Off (Parking).");
+  if (data.fuelEndLiters === null) throw new ValidationError("Nuova tratta: registra prima il carburante a bordo all'atterraggio.");
+  if (fuelStart === null || fuelStart === undefined) throw new ValidationError("Il carburante a bordo alla partenza è obbligatorio.");
+  const aircraft = ctx.flight.partnershipAircraft;
+  if (!Number.isInteger(fuelStart) || fuelStart < 0 || fuelStart > MAX_TECHNICAL_LITERS) throw new ValidationError("Carburante alla partenza: valore non valido.");
+  if (aircraft && fuelStart > aircraftLimit(aircraft.tankCapacityLiters)) {
+    throw new ValidationError(`Carburante alla partenza: il valore massimo è ${aircraftLimit(aircraft.tankCapacityLiters)}.`);
+  }
+  if (data.engineOff && at.getTime() < new Date(data.engineOff).getTime()) throw new ValidationError("Motore acceso prima del motore spento della tratta precedente.");
+}
+
+function checkUndoLeg(data: AcarsData): void {
+  if (data.legs.length === 0) throw new ValidationError("Nessuna tratta da riaprire.");
+  if (stateOf(data) !== "Departure") throw new ValidationError("Back alla tratta precedente: possibile solo da Departure.");
+}
+
+/** Engine Start di una nuova tratta (online): chiude la tratta corrente (Parking) e ne apre una. `legIndex` rende l'azione idempotente. */
+export async function newLeg(movementId: string, legIndex: number, fuelStartLiters: number | null): Promise<StateResult> {
+  try {
+    const ctx = await loadContext(movementId);
+    if (ctx.error !== undefined) return { ok: false, error: ctx.error, code: ctx.code };
+    const data = await toAcarsData(ctx.session);
+    if (data.legs.length > legIndex) return { ok: true, data };
+    if (data.legs.length !== legIndex) return { ok: false, error: "Tratte non allineate: ricarica la pagina." };
+    const at = new Date();
+    checkNewLeg(data, fuelStartLiters, at, ctx);
+    return { ok: true, data: await saveSession(ctx, legsPatch(startNextLeg(data, at.toISOString(), fuelStartLiters as number))) };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : FAIL_MSG };
+  }
+}
+
+/** Back dal Departure di una tratta successiva: la tratta precedente torna corrente (Parking). Idempotente per `legIndex`. */
+export async function undoLeg(movementId: string, legIndex: number): Promise<StateResult> {
+  try {
+    const ctx = await loadContext(movementId);
+    if (ctx.error !== undefined) return { ok: false, error: ctx.error, code: ctx.code };
+    const data = await toAcarsData(ctx.session);
+    if (data.legs.length <= legIndex) return { ok: true, data };
+    checkUndoLeg(data);
+    return { ok: true, data: await saveSession(ctx, legsPatch(undoNextLeg(data))) };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : FAIL_MSG };
+  }
+}
+
 const TIME_KINDS: TimeKind[] = ["engineOn", "takeoffAt", "landingAt", "engineOff"];
 
 /** Orario di un passaggio: «ADESSO» (istante del server) oppure HH:MM digitato. Sempre correggibile. */
@@ -153,14 +209,14 @@ export async function setTime(
     if (mode === "typed") {
       // Istante precedente della catena (la voce corrente esclusa) per gestire la mezzanotte.
       const idx = TIME_KINDS.indexOf(kind);
-      const prevIso = TIME_KINDS.slice(0, idx).map((k) => data[k]).filter(Boolean).pop() ?? null;
+      const prevIso = TIME_KINDS.slice(0, idx).map((k) => data[k]).filter(Boolean).pop() ?? data.legs[data.legs.length - 1]?.engineOff ?? null;
       const r = resolveTypedTime(String(hhmm ?? ""), ctx.movement.date, prevIso ? new Date(prevIso) : null, now);
       if (!r.ok) return { ok: false, error: r.error };
       at = r.at;
     }
     const next = { ...data, [kind]: at.toISOString() };
-    const check = checkTimes(next);
-    if (check.errors.length > 0) return { ok: false, error: check.errors[0] };
+    const check = [...checkTimes(next).errors, ...checkLegChain(next)];
+    if (check.length > 0) return { ok: false, error: check[0] };
     return { ok: true, data: await saveSession(ctx, { [kind]: at }) };
   } catch {
     return { ok: false, error: FAIL_MSG };
@@ -276,8 +332,8 @@ function validateInstant(kind: TimeKind, at: Date, flightDate: Date, data: Acars
   if (at.getTime() < flightDate.getTime() - WINDOW_BEFORE_MS || at.getTime() > flightDate.getTime() + WINDOW_AFTER_MS) {
     return "L'orario è troppo lontano dalla data del volo.";
   }
-  const check = checkTimes({ ...data, [kind]: at.toISOString() });
-  return check.errors[0] ?? null;
+  const next = { ...data, [kind]: at.toISOString() };
+  return [...checkTimes(next).errors, ...checkLegChain(next)][0] ?? null;
 }
 
 /**
@@ -308,10 +364,30 @@ export async function syncAcarsEvents(movementId: string, events: unknown[]): Pr
       return !same(cur, next, isTime) && !same(cur, ev.expected[key], isTime);
     };
 
+    // Se una nuova tratta (o il suo annullo) viene rifiutata, tutti gli eventi seguenti dipendono da essa: invalid a cascata.
+    let cascade = false;
     for (const ev of list) {
       try {
         const now = new Date();
-        if (ev.op === "time") {
+        if (cascade) throw new ValidationError("Dipende da un evento di tratta rifiutato: scegli Riprova o Elimina in ordine.");
+        if (ev.op === "newLeg") {
+          if (data.legs.length > ev.legIndex) {
+            applied.push(ev.id);
+            continue;
+          }
+          if (data.legs.length !== ev.legIndex) throw new ValidationError("Tratte non allineate con il server.");
+          const at = new Date(ev.at);
+          if (Number.isNaN(at.getTime()) || at.getTime() > now.getTime() + FUTURE_TOLERANCE_MS) throw new ValidationError("L'orario non può essere nel futuro.");
+          checkNewLeg(data, ev.fuelStartLiters, at, ctx);
+          data = await saveSession(ctx, legsPatch(startNextLeg(data, at.toISOString(), ev.fuelStartLiters as number)));
+        } else if (ev.op === "undoLeg") {
+          if (data.legs.length <= ev.legIndex) {
+            applied.push(ev.id);
+            continue;
+          }
+          checkUndoLeg(data);
+          data = await saveSession(ctx, legsPatch(undoNextLeg(data)));
+        } else if (ev.op === "time") {
           const at = new Date(ev.at);
           if (same(data[ev.kind], at.toISOString(), true)) {
             applied.push(ev.id);
@@ -343,6 +419,7 @@ export async function syncAcarsEvents(movementId: string, events: unknown[]): Pr
         applied.push(ev.id);
       } catch (e) {
         if (!(e instanceof ValidationError)) throw e;
+        if (ev.op === "newLeg" || ev.op === "undoLeg") cascade = true;
         failed.push({ id: ev.id, code: "invalid", error: e.message });
       }
     }
@@ -386,6 +463,9 @@ export async function addRefuel(movementId: string, input: RefuelInput): Promise
     }
     const aircraft = ctx.flight.partnershipAircraft;
     const data = await toAcarsData(ctx.session);
+    // Rifornimento solo a terra tra le tratte: Preflight (prima del primo Engine Start) e Parking.
+    const st = stateOf(data);
+    if (st !== "Preflight" && st !== "Parking") return { ok: false, error: "Il rifornimento è possibile solo in Preflight e Parking." };
 
     if (input.source === "tanks") {
       if (!aircraft) return { ok: false, error: "Le taniche di società sono solo per gli aerei di società." };
@@ -406,9 +486,11 @@ export async function addRefuel(movementId: string, input: RefuelInput): Promise
       const { partnershipId } = await createRefuelFromFormData({ id: ctx.userId }, form, { refueledAt: at });
       revalidatePath("/logbook");
       revalidatePath(`/societa/${partnershipId}`);
+      // In Parking i litri da taniche restano sulla tratta (finiscono nel consumo del volo, non nella spesa del socio).
+      const tanksPatch = st === "Parking" ? { legsJson: serializeLegs({ ...data, stopTanksLiters: data.stopTanksLiters + liters }) } : {};
       return {
         ok: true,
-        data: await saveSession(ctx, {}),
+        data: await saveSession(ctx, tanksPatch),
         onboardLiters: Math.round((ab + liters) * 10) / 10,
         hangarLiters: Math.round((tb - liters) * 10) / 10,
       };
@@ -430,11 +512,18 @@ export async function addRefuel(movementId: string, input: RefuelInput): Promise
       price = Math.round(p * 100) / 100;
     }
     const total = (data.enRouteLiters ?? 0) + liters;
-    if (aircraft && total > aircraftLimit(aircraft.tankCapacityLiters)) {
-      return { ok: false, error: `Rifornimento: il totale supera il massimo di ${aircraftLimit(aircraft.tankCapacityLiters)} L.` };
+    // Una sola tratta: il totale non supera il serbatoio (come prima). Con più tratte il limite vale per il singolo rifornimento.
+    const multi = data.legs.length > 0 || st === "Parking";
+    if (aircraft && (multi ? liters : total) > aircraftLimit(aircraft.tankCapacityLiters)) {
+      return { ok: false, error: `Rifornimento: ${multi ? "il valore" : "il totale"} supera il massimo di ${aircraftLimit(aircraft.tankCapacityLiters)} L.` };
     }
+    // Rifornimento esterno al Parking: registrato prima dell'arrivo digitato = entra nel consumo; dopo = solo spesa del socio.
+    const afterArrival = st === "Parking" && data.fuelEndLiters !== null;
     const next = await saveSession(ctx, {
-      enRouteLiters: total,
+      ...(afterArrival ? {} : { enRouteLiters: total }),
+      ...(st === "Parking"
+        ? { legsJson: serializeLegs(afterArrival ? { ...data, stopAfterLiters: data.stopAfterLiters + liters } : { ...data, stopOwnLiters: data.stopOwnLiters + liters }) }
+        : {}),
       ...(priceNeeded ? { enRoutePricePaid: Math.round(((data.enRoutePricePaid ?? 0) + price) * 100) / 100 } : {}),
     });
     return { ok: true, data: next, onboardLiters: null, hangarLiters: null };
@@ -470,11 +559,14 @@ export async function finalizeFlight(movementId: string): Promise<FinalizeResult
       instructorMinutes: flight.instructorMinutes,
     });
     // Non sovrascrivere con null gli orari già presenti nel Flight.
+    // Volo intero: primo accensione/decollo, ultimo atterraggio/spegnimento (gli orari delle tappe restano nella sessione).
+    const ft = flightTimes(data);
     const timesData: { engineOn?: Date; takeoffAt?: Date; landingAt?: Date; engineOff?: Date } = {};
-    if (data.engineOn) timesData.engineOn = new Date(data.engineOn);
-    if (data.takeoffAt) timesData.takeoffAt = new Date(data.takeoffAt);
-    if (data.landingAt) timesData.landingAt = new Date(data.landingAt);
-    if (data.engineOff) timesData.engineOff = new Date(data.engineOff);
+    if (ft.engineOn) timesData.engineOn = new Date(ft.engineOn);
+    if (ft.takeoffAt) timesData.takeoffAt = new Date(ft.takeoffAt);
+    if (ft.landingAt) timesData.landingAt = new Date(ft.landingAt);
+    if (ft.engineOff) timesData.engineOff = new Date(ft.engineOff);
+    const multiLeg = data.legs.length > 0;
 
     if (!verdict.ok) {
       await prisma.flight.updateMany({ where: { id: flight.id, movement: { isDraft: true } }, data: timesData });
@@ -487,12 +579,13 @@ export async function finalizeFlight(movementId: string): Promise<FinalizeResult
     const durationMinutes = he - hs;
     const isWorkshop = flight.isWorkshop && !!aircraft;
     const fuelInput = {
-      fuelStartLiters: data.fuelStartLiters,
-      fuelEnRouteLiters: isWorkshop ? null : data.enRouteLiters,
+      // Primo carburante di partenza e ultimo di arrivo; enRoute = somma dei rifornimenti, quindi consumo = somma per tratta.
+      fuelStartLiters: multiLeg ? data.legs[0].fuelStartLiters : data.fuelStartLiters,
+      fuelEnRouteLiters: isWorkshop ? null : flightEnRouteLiters(data),
       fuelEndLiters: data.fuelEndLiters,
       fuelHangarLiters: aircraft ? data.fuelHangarEndLiters : null,
     };
-    if (aircraft) validateFuelLimits(aircraft, fuelInput);
+    if (aircraft) validateFuelLimits(aircraft, multiLeg ? { ...fuelInput, fuelEnRouteLiters: null } : fuelInput);
     const hasRealFuel = !!aircraft && realBurnLiters(fuelInput) !== null;
     const instructorCost = (flight.instructorMinutes / 60) * Number(flight.instructorRateApplied);
     const formRentalCost = (durationMinutes / 60) * Number(flight.rentalRateApplied);
@@ -525,7 +618,7 @@ export async function finalizeFlight(movementId: string): Promise<FinalizeResult
       isCompanyAircraft: !!aircraft,
       disableSharedFund: !!aircraft?.partnership.disableSharedFund,
       isDraft: false,
-      enRouteLiters: fuelInput.fuelEnRouteLiters,
+      enRouteLiters: isWorkshop || ownRefuelLiters(data) === 0 ? null : ownRefuelLiters(data),
     });
     const expenseAmount = expenseEligible && (data.enRoutePricePaid ?? 0) > 0 ? (data.enRoutePricePaid as number) : null;
 
@@ -560,7 +653,7 @@ export async function finalizeFlight(movementId: string): Promise<FinalizeResult
           type: "MEMBER_EXPENSE_HOURS",
           description: fuelExpenseDescription({
             date: movement.date,
-            liters: fuelInput.fuelEnRouteLiters ?? 0,
+            liters: ownRefuelLiters(data),
             registration: flight.aircraftRegistration,
           }),
           date: movement.date,

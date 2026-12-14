@@ -1,5 +1,5 @@
 // Coda offline degli eventi ACARS (localStorage, una per volo). Logica pura: nessuna dipendenza da React o dal db.
-import { hobbsToMinutes, type AcarsData, type TimeKind } from "@/lib/acars-states";
+import { hobbsToMinutes, startNextLeg, undoNextLeg, type AcarsData, type TimeKind } from "@/lib/acars-states";
 import type { ValuesPatch } from "@/app/acars/actions";
 
 export type AcarsErrorCode = "network" | "auth" | "invalid";
@@ -33,6 +33,10 @@ export type QueuedEvent = Base &
     | { op: "time"; kind: TimeKind; at: string }
     | { op: "clearTime"; kind: TimeKind }
     | { op: "values"; patch: ValuesPatch; start: boolean }
+    /** Engine Start di una nuova tratta: `legIndex` = numero di tratte chiuse prima dell'evento (idempotente). */
+    | { op: "newLeg"; legIndex: number; at: string; fuelStartLiters: number | null }
+    /** Back dal Departure di una tratta successiva: riapre la tratta `legIndex` (= numero di tratte chiuse meno uno). */
+    | { op: "undoLeg"; legIndex: number }
   );
 
 /** Evento senza i metadati di coda (id, createdAt, force, error). */
@@ -40,6 +44,7 @@ export type EventSpec = QueuedEvent extends infer E ? (E extends unknown ? Omit<
 
 /** Valori attuali (vista) dei campi toccati da un evento: il «valore base» per il controllo di conflitto. */
 export function expectedFor(spec: EventSpec, view: AcarsData): ExpectedValues {
+  if (spec.op === "newLeg" || spec.op === "undoLeg") return { legs: view.legs.length };
   if (spec.op !== "values") return { [spec.kind]: view[spec.kind] };
   const out: ExpectedValues = {};
   for (const k of LITER_KEYS) if (k in spec.patch) out[k] = view[k];
@@ -75,6 +80,10 @@ export function parseQueuedEvents(raw: unknown): QueuedEvent[] {
       out.push({ ...base, op: "time", kind: o.kind as TimeKind, at: o.at });
     } else if (o.op === "clearTime" && KINDS.includes(o.kind as TimeKind)) {
       out.push({ ...base, op: "clearTime", kind: o.kind as TimeKind });
+    } else if (o.op === "newLeg" && Number.isInteger(o.legIndex) && (o.legIndex as number) >= 0 && (o.legIndex as number) < 20 && isIso(o.at)) {
+      out.push({ ...base, op: "newLeg", legIndex: o.legIndex as number, at: o.at, fuelStartLiters: typeof o.fuelStartLiters === "number" ? o.fuelStartLiters : null });
+    } else if (o.op === "undoLeg" && Number.isInteger(o.legIndex) && (o.legIndex as number) >= 0 && (o.legIndex as number) < 20) {
+      out.push({ ...base, op: "undoLeg", legIndex: o.legIndex as number });
     } else if (o.op === "values" && o.patch && typeof o.patch === "object" && !Array.isArray(o.patch)) {
       out.push({ ...base, op: "values", patch: pickPatch(o.patch as Record<string, unknown>), start: o.start === true });
     }
@@ -131,10 +140,14 @@ export function newEventId(): string {
  * applicano (non sono salvati né lo saranno senza una scelta dell'utente) ma restano nella lista della coda.
  */
 export function applyQueue(serverData: AcarsData, events: QueuedEvent[]): AcarsData {
-  const d: AcarsData = { ...serverData };
+  let d: AcarsData = { ...serverData };
   for (const ev of events) {
     if (ev.error) continue;
-    if (ev.op === "time") d[ev.kind] = ev.at;
+    if (ev.op === "newLeg") {
+      if (d.legs.length === ev.legIndex) d = startNextLeg(d, ev.at, ev.fuelStartLiters);
+    } else if (ev.op === "undoLeg") {
+      if (d.legs.length > ev.legIndex) d = undoNextLeg(d);
+    } else if (ev.op === "time") d[ev.kind] = ev.at;
     else if (ev.op === "clearTime") d[ev.kind] = null;
     else {
       const p = ev.patch;

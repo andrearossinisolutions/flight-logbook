@@ -161,6 +161,8 @@ model AcarsSession {
   fuelHangarEndLiters   Float?
   enRouteLiters         Float?
   enRoutePricePaid      Float?
+  // Tratte già chiuse (JSON: orari e carburante per tratta); la tratta corrente resta nelle colonne sopra.
+  legsJson              String?
   createdAt     DateTime  @default(now())
   updatedAt     DateTime  @updatedAt
 }

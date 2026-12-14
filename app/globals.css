@@ -2877,6 +2877,14 @@ textarea {
 .acars-queue-failed { display: flex; flex-direction: column; gap: 6px; color: var(--danger); }
 .acars-queue-actions { display: flex; gap: 8px; }
 .acars-queue-actions .acars-cancel { min-height: 40px; padding: 0 12px; }
+.acars-state { display: flex; align-items: baseline; justify-content: center; gap: 12px; padding: 6px 0; }
+.acars-state-label { font-size: 2.2rem; font-weight: 800; letter-spacing: 0.02em; }
+.acars-state-leg { font-size: 1.1rem; font-weight: 700; color: var(--muted); }
+.acars-edit-times { display: flex; flex-direction: column; gap: 8px; }
+.acars-edit-times h2 { font-size: 1.2rem; margin: 0; }
+.acars-row-small { gap: 8px; justify-content: space-between; }
+.acars-small-btn { min-height: 40px; padding: 0 14px; font-size: 0.95rem; }
+.acars-summary-leg b { white-space: normal; text-align: right; font-size: 0.9rem; }
 .acars-link { color: inherit; font-weight: 800; text-decoration: underline; }
 .acars-done { padding: 20px; border: 2px solid var(--primary); border-radius: 18px; background: white; display: flex; flex-direction: column; gap: 10px; align-items: center; font-size: 1.2rem; }
 .acars-sheet-overlay { align-items: flex-end; background: rgba(20, 32, 51, 0.45); }

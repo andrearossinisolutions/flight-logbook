@@ -20,6 +20,7 @@ import {
   realBurnLiters,
   resolveFuelPriceSnapshot,
 } from "@/lib/fuel";
+import { acarsDataFromSession, flightEnRouteLiters, ownRefuelLiters } from "@/lib/acars-states";
 import { computeCompanyCosts, isFuelExpenseEligible, validateFuelLimits } from "@/lib/flight-costs";
 
 type FlightPageContentProps =
@@ -70,6 +71,9 @@ export default async function FlightPageContent(
       }
     }
   }
+
+  // Dati ACARS salvati del volo (tratte, rifornimenti): letti qui perché dentro l'azione il tipo di movementToEdit non si inferisce.
+  const acarsSaved = acarsDataFromSession(movementToEdit?.flight?.acarsSession ?? null);
 
   let linkedBooking =
     props.mode === "edit" && movementToEdit?.flight?.bookingId
@@ -271,8 +275,10 @@ export default async function FlightPageContent(
       // Litri nelle taniche dell'hangar: solo per aerei di società.
       fuelHangarLiters: partnershipAircraft ? parsed.fuelHangarLiters : null,
     };
+    // Voli ACARS con più tratte: fuelEnRouteLiters è la somma di più tappe, il limite di serbatoio vale per il singolo rifornimento
+    // (già controllato in ACARS): si salta solo quel controllo, partenza/arrivo/hangar restano validati.
     if (partnershipAircraft) {
-      validateFuelLimits(partnershipAircraft, fuelInput);
+      validateFuelLimits(partnershipAircraft, acarsSaved.legs.length > 0 ? { ...fuelInput, fuelEnRouteLiters: null } : fuelInput);
     }
     const hasRealFuel = !!partnershipAircraft && realBurnLiters(fuelInput) !== null;
 
@@ -305,7 +311,8 @@ export default async function FlightPageContent(
           type: "MEMBER_EXPENSE_HOURS",
           description: fuelExpenseDescription({
             date: parsed.date,
-            liters: fuelInput.fuelEnRouteLiters ?? 0,
+            // Con dati ACARS i litri a pagamento (esterni) sono noti con precisione; senza, il campo del form.
+            liters: ownRefuelLiters(acarsSaved) > 0 ? ownRefuelLiters(acarsSaved) : fuelInput.fuelEnRouteLiters ?? 0,
             registration: parsed.aircraftRegistration,
           }),
           date: parsed.date,
@@ -703,9 +710,12 @@ export default async function FlightPageContent(
         acarsPrefilled = true;
       }
     };
-    fill("fuelStartLiters", acars.fuelStartLiters);
+    // Più tratte: partenza della PRIMA tratta, rifornimenti totali (esterni + tappe), arrivo dell'ultima (corrente).
+    const acarsData = acarsDataFromSession(acars);
+    const multiLeg = acarsData.legs.length > 0;
+    fill("fuelStartLiters", multiLeg ? acarsData.legs[0].fuelStartLiters : acars.fuelStartLiters);
     fill("fuelEndLiters", acars.fuelEndLiters);
-    fill("fuelEnRouteLiters", acars.enRouteLiters);
+    fill("fuelEnRouteLiters", multiLeg ? flightEnRouteLiters(acarsData) : acars.enRouteLiters);
     fill("fuelHangarLiters", acars.fuelHangarEndLiters);
     if (acars.hobbsStartMinutes !== null || acars.hobbsEndMinutes !== null) {
       const hobbsFill: Partial<FlightFormValues> = { inputMode: "HOBBS" };

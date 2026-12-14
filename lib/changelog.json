@@ -4,9 +4,14 @@
     "date": "2026-12-14",
     "commits": [
       {
-        "hash": "5a867ff",
+        "hash": "86504a5",
         "date": "2026-12-14",
-        "subject": "Added an offline event queue to ACARS with automatic sync"
+        "subject": "ACARS: coda offline degli eventi con sincronizzazione automatica"
+      },
+      {
+        "hash": "ce2da00",
+        "date": "2026-12-14",
+        "subject": "ACARS: stati progressivi con tratte intermedie e ciclo motore per tappa"
       }
     ]
   },

@@ -5,6 +5,7 @@ import { prisma } from "@/lib/prisma";
 import { AcarsPanel } from "@/components/acars-panel";
 import { getHangarStatus, getOnboardStatus } from "@/lib/fuel-onboard";
 import { suggestedHobbsStart } from "@/lib/last-hobbs";
+import { acarsDataFromSession } from "@/lib/acars-states";
 
 export const metadata: Metadata = {
   title: "ACARS",
@@ -37,7 +38,6 @@ export default async function AcarsPage({ params }: { params: Promise<{ movement
     await prisma.acarsSession.update({ where: { id: session.id }, data: { dismissedAt: null } });
   }
   const aircraft = flight.partnershipAircraft;
-  const iso = (d: Date | null | undefined) => (d ? d.toISOString() : null);
   const sameBase = (place: string | null) =>
     !!place && !!user.settings?.defaultBase && place.trim().toUpperCase() === user.settings.defaultBase.trim().toUpperCase();
 
@@ -57,21 +57,7 @@ export default async function AcarsPage({ params }: { params: Promise<{ movement
       nextReportAtIso={session?.nextReportAt ? session.nextReportAt.toISOString() : null}
       lastContactAtIso={session?.lastContactAt ? session.lastContactAt.toISOString() : null}
       serverNowIso={new Date().toISOString()}
-      initialData={{
-        startedAt: iso(session?.startedAt),
-        engineOn: iso(session?.engineOn),
-        takeoffAt: iso(session?.takeoffAt),
-        landingAt: iso(session?.landingAt),
-        engineOff: iso(session?.engineOff),
-        hobbsStartMinutes: session?.hobbsStartMinutes ?? null,
-        hobbsEndMinutes: session?.hobbsEndMinutes ?? null,
-        fuelStartLiters: session?.fuelStartLiters ?? null,
-        fuelEndLiters: session?.fuelEndLiters ?? null,
-        fuelHangarStartLiters: session?.fuelHangarStartLiters ?? null,
-        fuelHangarEndLiters: session?.fuelHangarEndLiters ?? null,
-        enRouteLiters: session?.enRouteLiters ?? null,
-        enRoutePricePaid: session?.enRoutePricePaid ?? null,
-      }}
+      initialData={acarsDataFromSession(session)}
       isCompany={!!aircraft}
       isWorkshop={flight.isWorkshop}
       tankCapacityLiters={aircraft?.tankCapacityLiters ?? null}
