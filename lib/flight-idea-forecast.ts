@@ -60,6 +60,25 @@ async function fetchPoint(lat: number, lon: number): Promise<RawForecast> {
   }
 }
 
+// Cache in memoria per la pagina; il job della mail non la usa (dati sempre aggiornati).
+const pageCache = new Map<string, { at: number; forecast: Promise<RawForecast> }>();
+
+function cachedPoint(key: string, lat: number, lon: number, maxAgeMs: number | undefined) {
+  if (!maxAgeMs) return fetchPoint(lat, lon);
+  const now = Date.now();
+  const hit = pageCache.get(key);
+  if (hit && now - hit.at < maxAgeMs) return hit.forecast;
+
+  for (const [k, v] of pageCache) if (now - v.at >= maxAgeMs) pageCache.delete(k);
+  const forecast = fetchPoint(lat, lon).then((result) => {
+    // Gli errori non restano in cache.
+    if (!result) pageCache.delete(key);
+    return result;
+  });
+  pageCache.set(key, { at: now, forecast });
+  return forecast;
+}
+
 export function parseIdeaPoints(pointsJson: string): IdeaPoint[] {
   try {
     const list = JSON.parse(pointsJson);
@@ -82,7 +101,12 @@ export type EvaluableIdea = {
 };
 
 /** Valuta i giorni da domani a +7. null = previsioni non disponibili (mai «brutto tempo»). */
-export async function evaluateIdea(idea: EvaluableIdea, todayKey: string, cache: ForecastCache): Promise<DayResult[] | null> {
+export async function evaluateIdea(
+  idea: EvaluableIdea,
+  todayKey: string,
+  cache: ForecastCache,
+  options: { maxAgeMs?: number } = {}
+): Promise<DayResult[] | null> {
   const days = candidateDays(todayKey, idea.weekdays, idea.validUntil ? formatDateInput(idea.validUntil) : null);
   if (days.length === 0) return [];
   const points = parseIdeaPoints(idea.pointsJson);
@@ -91,7 +115,7 @@ export async function evaluateIdea(idea: EvaluableIdea, todayKey: string, cache:
   const forecasts = await Promise.all(
     points.map(async (p): Promise<PointForecast | null> => {
       const key = `${p.lat.toFixed(3)},${p.lon.toFixed(3)}`;
-      if (!cache.has(key)) cache.set(key, fetchPoint(p.lat, p.lon));
+      if (!cache.has(key)) cache.set(key, cachedPoint(key, p.lat, p.lon, options.maxAgeMs));
       const raw = await cache.get(key)!;
       return raw ? { name: p.name, ...raw } : null;
     })

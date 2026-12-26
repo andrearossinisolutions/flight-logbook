@@ -15,6 +15,7 @@ import { eur, formatDateDisplay, minutesToHoursMinutes, medicalExamExpirationDat
 import { prisma } from "@/lib/prisma";
 import { getLogbookPage, getLogbookStats } from "@/lib/logbook-data";
 import { buildLogbookRows, EventProposalRow, flightType } from "@/app/logbook/logbook-rows";
+import { FlightIdeaRows } from "@/app/logbook/flight-idea-rows";
 
 export default async function DashboardPage({
   searchParams,
@@ -33,6 +34,8 @@ export default async function DashboardPage({
   const filterVal = typeof filter === "string" && filter ? filter : undefined;
   const errorMsg = typeof error === "string" ? error : undefined;
   const successMsg = typeof success === "string" ? success : undefined;
+  const onlyIdeas = filterVal === "prossimamente";
+  const showIdeas = !filterVal || filterVal === "pianificazioni" || onlyIdeas;
 
   const [stats, page, partnerships] = await Promise.all([
     getLogbookStats(user.id),
@@ -395,7 +398,6 @@ export default async function DashboardPage({
 
       <div className="between dashboard-registry-header" style={{ marginBottom: 12 }}>
         <h2 style={{ margin: 0 }}>Registro movimenti</h2>
-        <Link href={"/prossimamente" as Route} className="btn secondary">🗓️ Prossimamente</Link>
       </div>
 
       <Suspense fallback={<div className="quick-actions-wrap" style={{ height: 52 }} />}>
@@ -414,7 +416,19 @@ export default async function DashboardPage({
             </tr>
           </thead>
           <tbody>
-            {initialRows.length === 0 ? (
+            {showIdeas && (
+              <Suspense
+                fallback={
+                  <tr>
+                    <td colSpan={5} className="muted">Caricamento di Prossimamente…</td>
+                  </tr>
+                }
+              >
+                <FlightIdeaRows userId={user.id} showEmpty={onlyIdeas} />
+              </Suspense>
+            )}
+
+            {initialRows.length === 0 && !onlyIdeas ? (
               <tr>
                 <td colSpan={5} className="muted">
                   Nessun movimento o prenotazione trovato.
@@ -422,12 +436,14 @@ export default async function DashboardPage({
               </tr>
             ) : null}
 
-            <Suspense fallback={null}>
-              <EventProposalRow
-                partnershipId={partnerships[0]?.id ?? ""}
-                defaultBase={settings?.defaultBase || "LIML"}
-              />
-            </Suspense>
+            {!onlyIdeas && (
+              <Suspense fallback={null}>
+                <EventProposalRow
+                  partnershipId={partnerships[0]?.id ?? ""}
+                  defaultBase={settings?.defaultBase || "LIML"}
+                />
+              </Suspense>
+            )}
 
             <LogbookInfiniteList
               key={`${filterVal ?? ""}:${Date.now()}`}

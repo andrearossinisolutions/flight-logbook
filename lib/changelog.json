@@ -4,9 +4,14 @@
     "date": "2026-12-26",
     "commits": [
       {
-        "hash": "e870f88",
+        "hash": "914ad79",
         "date": "2026-12-26",
         "subject": "Added upcoming flights with a weekly email of good weather days"
+      },
+      {
+        "hash": "a0d36b1",
+        "date": "2026-12-26",
+        "subject": "Moved upcoming flights into flight planning and the logbook"
       }
     ]
   },

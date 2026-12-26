@@ -157,6 +157,7 @@ export function movementWhereForFilter(filter: string | undefined) {
     case "promemoria-futuri":
       return { type: "REMINDER" as const, date: { gte: today } };
     case "rifornimenti":
+    case "prossimamente":
       return null; // nessun movimento
     default:
       return {};
@@ -174,6 +175,7 @@ function bookingsEnabled(filter: string | undefined): { enabled: boolean; from?:
     case "pagamenti":
     case "promemoria-futuri":
     case "rifornimenti":
+    case "prossimamente":
       return { enabled: false };
     default:
       return { enabled: true };

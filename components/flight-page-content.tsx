@@ -12,7 +12,10 @@ import {
   splitMinutes,
   type FlightFormValues,
 } from "@/lib/flight-form";
-import { defaultWarmupMinutesForDate, formatDateTimeInput, parseRomeDateTime } from "@/lib/utils";
+import { defaultWarmupMinutesForDate, formatDateInput, formatDateTimeInput, parseRomeDateTime } from "@/lib/utils";
+import { ideaFormValues } from "@/lib/flight-idea-form";
+import { ideaBlockReason } from "@/lib/flight-idea-draft";
+import { saveFlightIdea } from "@/app/prossimamente/actions";
 import { MovementType, Prisma } from "@prisma/client";
 import {
   fuelExpenseDescription,
@@ -29,6 +32,8 @@ type FlightPageContentProps =
       bookingId?: string;
       /** Volo «Prossimamente» da programmare. */
       flightIdeaId?: string;
+      /** Modifica del volo «Prossimamente» (spunta attiva). */
+      editIdea?: boolean;
       prefillDate?: string;
       prefillNotes?: string;
       prefillIsDraft?: boolean;
@@ -673,34 +678,22 @@ export default async function FlightPageContent(
   }
 
   if (props.mode === "create" && flightIdea && !booking) {
-    title = "Programma volo";
-    subtitle = "Dati precompilati da «Prossimamente»: controlla e salva.";
+    title = props.editIdea ? "Modifica volo in Prossimamente" : "Programma volo";
+    subtitle = props.editIdea
+      ? "Togli la spunta «Prossimamente» per programmarlo."
+      : "Dati precompilati da «Prossimamente»: scegli giorno e ora, controlla e salva.";
 
-    const roundTrip = flightIdea.returnMinutes > 0;
-    const stops = flightIdea.intermediatePlaces?.split(",") ?? [];
-    // Andata e ritorno: la destinazione diventa l'ultima tappa e si rientra al decollo.
-    const places = roundTrip ? [...stops, flightIdea.arrivalPlace] : stops;
+    initialValues = { ...initialValues, isDraft: true, ...ideaFormValues(flightIdea) };
 
-    const duration = splitMinutes(flightIdea.outboundMinutes + flightIdea.returnMinutes);
-    initialValues = {
-      ...initialValues,
-      isDraft: true,
-      inputMode: "MANUAL",
-      takeoffPlace: flightIdea.takeoffPlace,
-      arrivalPlace: roundTrip ? flightIdea.takeoffPlace : flightIdea.arrivalPlace,
-      intermediatePlaces: places.join(","),
-      manualHours: String(duration.hours),
-      manualMinutes: String(duration.minutes),
-      notes: flightIdea.notes ?? "",
-    };
-
-    const companyAircraft = partnershipAircrafts.find((a) => a.id === flightIdea.partnershipAircraftId);
+    const companyAircraft = partnershipAircrafts.find(
+      (a) => a.registration === initialValues!.aircraftRegistration || a.id === flightIdea.partnershipAircraftId
+    );
     if (companyAircraft) {
       initialValues.aircraftRegistration = companyAircraft.registration;
       initialValues.aircraftType = companyAircraft.type;
-      initialValues.rentalRateApplied = String(
-        companyAircraft.hourlyFuelCost + companyAircraft.hourlyMaintCost + companyAircraft.hourlyEngineFund
-      );
+    } else {
+      const rental = rentalAircrafts.find((a) => a.registration === initialValues!.aircraftRegistration);
+      if (rental) initialValues.rentalRateApplied = String(rental.hourlyCost);
     }
   }
 
@@ -785,6 +778,29 @@ export default async function FlightPageContent(
 
   const activeBooking = booking ?? linkedBooking;
 
+  // «Prossimamente (senza data)»: volo nuovo senza prenotazione, idea aperta o propria bozza.
+  const ideaAllowed =
+    props.mode === "create"
+      ? !booking
+      : !!movementToEdit && ideaBlockReason(user.id, movementToEdit) === null;
+  // Bozza nata da «Prossimamente»: togliendo la data tornano le sue preferenze.
+  const savedIdea =
+    ideaAllowed && movementToEdit
+      ? await prisma.flightIdea.findFirst({ where: { movementId: movementToEdit.id, userId: user.id } })
+      : flightIdea;
+  const ideaOption = ideaAllowed
+    ? {
+        action: saveFlightIdea,
+        ideaId: flightIdea?.id,
+        checked: props.mode === "create" && !!props.editIdea && !!flightIdea,
+        dateToChoose: props.mode === "create" && !!flightIdea && !props.prefillDate,
+        weekdays: (savedIdea?.weekdays ?? "6,7").split(",").map(Number),
+        dayPart: savedIdea?.dayPart ?? "ANY",
+        stopMinutes: String(savedIdea?.stopMinutes ?? 60),
+        validUntil: savedIdea?.validUntil ? formatDateInput(savedIdea.validUntil) : "",
+      }
+    : undefined;
+
   const existingFuelTransaction =
     props.mode === "edit" && movementToEdit?.flight
       ? await prisma.partnershipTransaction.findUnique({
@@ -798,6 +814,7 @@ export default async function FlightPageContent(
       <FlightForm
         mode={props.mode}
         action={saveFlight}
+        ideaOption={ideaOption}
         movementId={movementId}
         bookingId={activeBooking?.id}
         bookingWindow={

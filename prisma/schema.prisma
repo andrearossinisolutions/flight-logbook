@@ -487,6 +487,7 @@ model FlightIdea {
   partnershipAircraftId String?
   partnershipAircraft   PartnershipAircraft? @relation(fields: [partnershipAircraftId], references: [id], onDelete: SetNull)
   notes                 String?
+  formJson              String?              // Campi del form del volo, per riaprirlo identico
   paused                Boolean              @default(false)
   validUntil            DateTime?
   lastEvaluatedAt       DateTime?

@@ -9,7 +9,8 @@ import {
   formatDateTimeInput,
   minutesToHoursMinutes,
 } from "@/lib/utils";
-import { useMemo, useState, useEffect, useRef, type ChangeEvent } from "react";
+import { useMemo, useState, useEffect, useRef, useTransition, type ChangeEvent } from "react";
+import { unstable_rethrow } from "next/navigation";
 import type { FlightFormValues } from "@/lib/flight-form";
 import { extractGpxTimeRange, parseGpxTrackPoints } from "@/lib/gpx";
 import { gpxTotalSizeError, MAX_GPX_FILE_BYTES } from "@/lib/flight-gpx";
@@ -67,6 +68,18 @@ type FlightFormProps = {
   existingGpxFiles?: Array<{ id: string; name: string; size?: number }>;
   /** Solo il proprietario del volo può eliminare i GPX già caricati */
   canDeleteGpx?: boolean;
+  /** Presente se il volo può essere salvato senza data in «Prossimamente». */
+  ideaOption?: {
+    action: (formData: FormData) => Promise<{ error?: string; confirm?: string; bookingId?: string }>;
+    ideaId?: string;
+    checked: boolean;
+    /** Programmazione di un volo «Prossimamente»: la data non va precompilata. */
+    dateToChoose: boolean;
+    weekdays: number[];
+    dayPart: string;
+    stopMinutes: string;
+    validUntil: string;
+  };
 };
 
 function buildInitialValues(
@@ -158,6 +171,7 @@ export default function FlightForm({
   backTo,
   existingGpxFiles = [],
   canDeleteGpx = false,
+  ideaOption,
 }: FlightFormProps) {
   const initial = buildInitialValues(initialValues);
 
@@ -180,7 +194,15 @@ export default function FlightForm({
   );
   const [routeMode, setRouteMode] = useState<"SINGLE" | "DOUBLE">(initial.routeMode);
 
-  const [date, setDate] = useState(initial.date);
+  const [date, setDate] = useState(ideaOption?.dateToChoose ? "" : initial.date);
+
+  const [ideaChecked, setIdeaChecked] = useState(ideaOption?.checked ?? false);
+  const [ideaWeekdays, setIdeaWeekdays] = useState<number[]>(ideaOption?.weekdays ?? [6, 7]);
+  const [ideaDayPart, setIdeaDayPart] = useState(ideaOption?.dayPart ?? "ANY");
+  const [ideaStopMinutes, setIdeaStopMinutes] = useState(ideaOption?.stopMinutes ?? "60");
+  const [ideaValidUntil, setIdeaValidUntil] = useState(ideaOption?.validUntil ?? "");
+  const [ideaError, setIdeaError] = useState<string | null>(null);
+  const [ideaPending, startIdeaTransition] = useTransition();
   const [aircraftRegistration, setAircraftRegistration] = useState(initial.aircraftRegistration);
   const [aircraftType, setAircraftType] = useState(initial.aircraftType);
   const [takeoffPlace, setTakeoffPlace] = useState(initial.takeoffPlace);
@@ -559,8 +581,39 @@ export default function FlightForm({
     setPilotUserId(currentUserId);
   }, [isPartnershipAircraft?.id, currentUserId]);
 
+  // «Prossimamente»: solo in pianificazione e per un volo proprio.
+  const ideaAvailable =
+    !!ideaOption && insertMode === "FUTURE" && (!pilotChoices || pilotUserId === currentUserId);
+  const ideaActive = ideaAvailable && ideaChecked;
+  const hasStopField =
+    routeMode === "DOUBLE" || tappe.some((t, i) => t.trim() !== "" && !overflights.includes(i));
+
+  function saveAsIdea(data: FormData) {
+    startIdeaTransition(async () => {
+      try {
+        let result = await ideaOption!.action(data);
+        // Se la prenotazione cambia tra una chiamata e l'altra, la conferma viene richiesta di nuovo.
+        while (result?.confirm && window.confirm(result.confirm)) {
+          data.set("confirmBookingId", result.bookingId ?? "");
+          result = await ideaOption!.action(data);
+        }
+        setIdeaError(result?.error ?? null);
+      } catch (err) {
+        unstable_rethrow(err);
+        setIdeaError("Connessione assente o sessione scaduta. Riprova.");
+      }
+    });
+  }
+
+  function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
+    if (!ideaActive) return;
+    e.preventDefault();
+    setIdeaError(null);
+    saveAsIdea(new FormData(e.currentTarget));
+  }
+
   // Volo officina: solo con aereo di società; volo locale, costo a carico di tutti i soci
-  const workshopActive = isWorkshop && !!isPartnershipAircraft;
+  const workshopActive = isWorkshop && !!isPartnershipAircraft && !ideaActive;
 
   const hasLinkedBooking = !!bookingId;
 
@@ -607,7 +660,7 @@ export default function FlightForm({
   );
 
   const bookingSectionChecked =
-    insertMode === "FUTURE" && (hasLinkedBooking ? true : addBookingChecked);
+    insertMode === "FUTURE" && !ideaActive && (hasLinkedBooking ? true : addBookingChecked);
 
   useEffect(() => {
     if (!bookingAllDay) return;
@@ -792,7 +845,11 @@ export default function FlightForm({
   }, [totalCost, isPartnershipAircraft, instructorMinutesNumber, instructorRateNumber]);
 
   const effectiveSubmitLabel = useMemo(() => {
-    if (mode === "edit" && initial.isDraft && isTodayOrPastDateTime) {
+    if (ideaActive) {
+      return "Salva in Prossimamente";
+    }
+
+    if(mode === "edit" && initial.isDraft && isTodayOrPastDateTime) {
       return "Conferma volo";
     }
 
@@ -801,11 +858,14 @@ export default function FlightForm({
       : insertMode === "PAST"
         ? "Salva volo"
         : "Salva pianificazione"
-  }, [initial.isDraft, insertMode, isTodayOrPastDateTime, mode]);
+  }, [initial.isDraft, insertMode, isTodayOrPastDateTime, mode, ideaActive]);
 
   return (
     <div className="grid grid-2">
-      <form action={action} className="grid" onKeyDown={formEnterGuard}>
+      <form action={action} className="grid" onKeyDown={formEnterGuard} onSubmit={handleSubmit}>
+        {ideaOption?.ideaId ? (
+          <input type="hidden" name="flightIdeaId" value={ideaOption.ideaId} />
+        ) : null}
         {mode === "edit" && movementId ? (
           <input type="hidden" name="movementId" value={movementId} />
         ) : null}
@@ -836,19 +896,87 @@ export default function FlightForm({
               </select>
             </div>
 
-            <label htmlFor="date">*Data e ora</label>
-            <input
-              className="input"
-              id="date"
-              name="date"
-              type="datetime-local"
-              value={date}
-              onChange={(e) => setDate(e.target.value)}
-              max={insertMode === "PAST" ? formatDateTimeInput(new Date()) : undefined}
-              min={insertMode === "FUTURE" ? formatDateTimeInput(new Date()) : undefined}
-              required
-            />
+            {!ideaActive && (
+              <>
+                <label htmlFor="date">*Data e ora</label>
+                <input
+                  className="input"
+                  id="date"
+                  name="date"
+                  type="datetime-local"
+                  value={date}
+                  onChange={(e) => setDate(e.target.value)}
+                  max={insertMode === "PAST" ? formatDateTimeInput(new Date()) : undefined}
+                  min={insertMode === "FUTURE" ? formatDateTimeInput(new Date()) : undefined}
+                  required
+                />
+              </>
+            )}
+            {ideaAvailable && (
+              <label style={{ display: "flex", gap: 8, alignItems: "center", minHeight: 44, fontWeight: 600 }}>
+                <input
+                  type="checkbox"
+                  checked={ideaChecked}
+                  onChange={(e) => {
+                    setIdeaChecked(e.target.checked);
+                    setIdeaError(null);
+                  }}
+                />
+                Prossimamente (senza data)
+              </label>
+            )}
           </div>
+
+          {ideaActive && (
+            <div style={{ marginTop: 12, display: "flex", flexDirection: "column", gap: 12 }}>
+              {mode === "edit" && (
+                <div role="note" style={{ fontSize: "0.85rem", color: "var(--danger)" }}>
+                  Controlla tipologia di tratta e durata prima di salvare: la pianificazione conserva solo la durata totale.
+                </div>
+              )}
+              <fieldset style={{ border: "none", padding: 0, margin: 0, display: "flex", flexWrap: "wrap", gap: 12 }}>
+                <legend style={{ fontWeight: 600, fontSize: "0.95rem", marginBottom: 8 }}>Giorni possibili</legend>
+                {["Lun", "Mar", "Mer", "Gio", "Ven", "Sab", "Dom"].map((label, i) => (
+                  <label key={label} style={{ display: "inline-flex", alignItems: "center", gap: 4, minHeight: 32 }}>
+                    <input
+                      type="checkbox"
+                      name="ideaWeekdays"
+                      value={i + 1}
+                      checked={ideaWeekdays.includes(i + 1)}
+                      onChange={(e) =>
+                        setIdeaWeekdays(
+                          e.target.checked ? [...ideaWeekdays, i + 1] : ideaWeekdays.filter((d) => d !== i + 1)
+                        )
+                      }
+                    />
+                    {label}
+                  </label>
+                ))}
+              </fieldset>
+              <div className="grid grid-2">
+                <div className="field">
+                  <label htmlFor="ideaDayPart">Fascia di partenza</label>
+                  <select className="select" id="ideaDayPart" name="ideaDayPart" value={ideaDayPart} onChange={(e) => setIdeaDayPart(e.target.value)}>
+                    <option value="ANY">Qualsiasi</option>
+                    <option value="MORNING">Mattina</option>
+                    <option value="AFTERNOON">Pomeriggio</option>
+                  </select>
+                </div>
+                {hasStopField ? (
+                  <div className="field">
+                    <label htmlFor="ideaStopMinutes">Sosta (minuti)</label>
+                    <input className="input" id="ideaStopMinutes" name="ideaStopMinutes" type="number" inputMode="numeric" min={0} max={600} value={ideaStopMinutes} onChange={(e) => setIdeaStopMinutes(e.target.value)} />
+                  </div>
+                ) : (
+                  <input type="hidden" name="ideaStopMinutes" value={ideaStopMinutes} />
+                )}
+                <div className="field">
+                  <label htmlFor="ideaValidUntil">Valido fino al (facoltativo)</label>
+                  <input className="input" id="ideaValidUntil" name="ideaValidUntil" type="date" value={ideaValidUntil} onChange={(e) => setIdeaValidUntil(e.target.value)} />
+                </div>
+              </div>
+            </div>
+          )}
 
           <div className="grid grid-2">
             <div className="field" style={{ marginTop: "16px" }}>
@@ -930,7 +1058,7 @@ export default function FlightForm({
                   onChange={(e) => setTakeoffPlace(e.target.value)}
                   placeholder="Es. Dovera"
                 />
-                {isPartnershipAircraft && (
+                {isPartnershipAircraft && !ideaActive && (
                   <label style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 8 }}>
                     <input
                       type="checkbox"
@@ -1037,7 +1165,7 @@ export default function FlightForm({
                     Rimuovi
                   </button>
                   </div>
-                  {insertMode === "FUTURE" && !overflights.includes(idx) && (
+                  {insertMode === "FUTURE" && !ideaActive && !overflights.includes(idx) && (
                     <label style={{ display: "flex", flexDirection: "column", gap: "4px", fontSize: "0.85rem", color: "var(--muted)", minWidth: 0 }}>
                       Ripartenza prevista
                       <input
@@ -1098,6 +1226,7 @@ export default function FlightForm({
             ))}
           </datalist>
 
+          {!ideaActive && (
           <div className="field" style={{ marginTop: "16px" }}>
             <label htmlFor="gpxFiles">Tracce GPX</label>
             <input
@@ -1186,6 +1315,7 @@ export default function FlightForm({
               />
             )}
           </div>
+          )}
         </div>
 
         <div className="card">
@@ -1696,7 +1826,7 @@ export default function FlightForm({
             />
           </div>
 
-          {insertMode === "FUTURE" && (isPartnershipAircraft || hasLinkedBooking) && (
+          {insertMode === "FUTURE" && !ideaActive && (isPartnershipAircraft || hasLinkedBooking) && (
             <div style={{ marginTop: 16, display: "flex", flexDirection: "column", gap: 12, border: "1px solid var(--border)", borderRadius: 12, padding: 16 }}>
               <div style={{ display: "flex", alignItems: "center", gap: 20, flexWrap: "wrap" }}>
                 <label style={{ display: "flex", alignItems: "center", gap: 8, fontWeight: 600 }}>
@@ -1785,15 +1915,22 @@ export default function FlightForm({
             <span>Imposta una durata valida.</span>
           </div>}
 
+          {ideaActive && ideaError && (
+            <div className="error" role="alert" style={{ marginTop: 16 }}>
+              <span>⚠️ {ideaError}</span>
+            </div>
+          )}
+
           <div className="row" style={{ gap: 12, marginTop: "16px" }}>
             <SubmitButton disabled={
+              ideaPending ||
               durationMinutes === 0 ||
               durationMinutes === Number(warmupMinutes || 0) ||
               (instructorMinutesNumber > 0 && instructorMinutesNumber > durationMinutes) ||
               (bookingSectionChecked && !!bookingOverlap) ||
               fuelExpenseInvalid
             }>
-              {effectiveSubmitLabel}
+              {ideaPending ? "Salvataggio..." : effectiveSubmitLabel}
             </SubmitButton>
 
             <Link href="/logbook" className="btn secondary">

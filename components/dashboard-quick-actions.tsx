@@ -8,6 +8,7 @@ import type { Route } from "next";
 const FILTERS: { href: string; value: string; icon: string; label: string }[] = [
   { href: "/logbook", value: "", icon: "📋", label: "Tutti i movimenti" },
   { href: "/logbook?filter=pianificazioni", value: "pianificazioni", icon: "📅", label: "Pianificazioni" },
+  { href: "/logbook?filter=prossimamente", value: "prossimamente", icon: "🗓️", label: "Prossimamente" },
   { href: "/logbook?filter=voli-passati", value: "voli-passati", icon: "✈️", label: "Voli passati" },
   { href: "/logbook?filter=pagamenti", value: "pagamenti", icon: "💶", label: "Pagamenti" },
   { href: "/logbook?filter=rifornimenti", value: "rifornimenti", icon: "⛽", label: "Rifornimenti" },

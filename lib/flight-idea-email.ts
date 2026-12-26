@@ -37,7 +37,7 @@ function dayLine(day: DayResult, todayKey: string) {
 }
 
 export function buildFlightIdeaEmail(entries: DigestEntry[], todayKey: string) {
-  const pageUrl = `${process.env.APP_URL || "http://localhost:3000"}/prossimamente`;
+  const pageUrl = `${process.env.APP_URL || "http://localhost:3000"}/logbook?filter=prossimamente`;
   const subject = "Flight Logbook · Giornate potenzialmente favorevoli per i tuoi prossimi voli";
 
   const text = [

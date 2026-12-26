@@ -18,6 +18,7 @@ export default async function NewFlightPage({
       mode="create" 
       bookingId={bookingId}
       flightIdeaId={flightIdeaId}
+      editIdea={resolvedParams.edit === "1"}
       prefillDate={prefillDate}
       prefillNotes={prefillNotes}
       prefillIsDraft={prefillIsDraft}
