@@ -19,6 +19,7 @@ import { companyFlightCost, formatLiters, realBurnLiters } from "@/lib/fuel";
 import { deleteRefuel } from "@/app/refuel-actions";
 import { getNextEvent, getEventIcao, cleanEventTitle, parseEventDateLabel } from "@/lib/events";
 import { getProgressives, type LogbookItem } from "@/lib/logbook-data";
+import { routePlaces } from "@/lib/route-places";
 import { deleteBookingAction, deleteCompanyPayment, deleteMovement } from "@/app/logbook/actions";
 
 export type LogbookRowEntry = { id: string; node: ReactNode };
@@ -440,7 +441,7 @@ export async function buildLogbookRows(user: LogbookUser, items: LogbookItem[]):
               {m.type === "FLIGHT" && m.isDraft && m.date >= today && (
                 <Link
                   href={`/briefing?icao=${encodeURIComponent(
-                    [m.flight?.takeoffPlace, m.flight?.arrivalPlace].filter(Boolean).join(" - ") || m.notes || settings?.defaultBase || "LIML"
+                    routePlaces(m.flight).join(" - ") || m.notes || settings?.defaultBase || "LIML"
                   )}&date=${encodeURIComponent(m.date.toISOString())}`}
                   className="row-action"
                   title="Briefing Meteo"

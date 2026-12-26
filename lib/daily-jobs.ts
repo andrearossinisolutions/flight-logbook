@@ -11,6 +11,8 @@ import {
   hasTime,
 } from "@/lib/utils";
 import { buildMonthlyReportEmail } from "@/lib/monthly-report-email";
+import { sendFlightIdeaDigests } from "@/lib/flight-idea-email";
+import { routePlaces } from "@/lib/route-places";
 import { getMonthlyMaintenanceShares } from "@/lib/maintenance";
 import { calculateHistoricalReports } from "@/lib/reports";
 import { carbIcingRisk, type CarbIcingPeriod } from "@/lib/carb-icing";
@@ -135,6 +137,13 @@ function flightType(flight: FlightMovement["flight"]) {
   return isPartnership ? "Volo Società" : "Noleggio";
 }
 
+// Rotta da mostrare: senza tappe "partenza/arrivo" (con "?" se manca uno dei due).
+function routeDisplayPlaces(flight: FlightMovement["flight"]): string[] {
+  return flight?.intermediatePlaces?.trim()
+    ? routePlaces(flight)
+    : [flight?.takeoffPlace ?? "?", flight?.arrivalPlace ?? "?"];
+}
+
 function paymentTypeLabel(item: PaymentMovement) {
   if (item.type === MovementType.SERVICE) {
     return "Pagamento servizio";
@@ -197,13 +206,13 @@ export function buildDailyDigestEmail(args: {
         "Voli pianificati per domani:",
         ...tomorrowFlights.map((item, index) => {
           const route = item.flight?.takeoffPlace || item.flight?.arrivalPlace
-            ? ` · ${item.flight?.takeoffPlace ?? "?"} -> ${item.flight?.arrivalPlace ?? "?"}${item.flight?.isWorkshop ? " (volo officina)" : ""}`
+            ? ` · ${routeDisplayPlaces(item.flight).join(" -> ")}${item.flight?.isWorkshop ? " (volo officina)" : ""}`
             : "";
 
           const notes = item.notes ? `\n  Note: ${item.notes}` : "";
 
           const appUrl = process.env.APP_URL || "http://localhost:3000";
-          const routeParam = [item.flight?.takeoffPlace, item.flight?.arrivalPlace].filter(Boolean).join(" - ") || item.notes || "";
+          const routeParam = routePlaces(item.flight).join(" - ") || item.notes || "";
           const briefingUrl = `${appUrl}/briefing?icao=${encodeURIComponent(routeParam)}&date=${encodeURIComponent(item.date.toISOString())}`;
           const forecast = forecasts?.get(item.id);
           const forecastText = forecast
@@ -298,7 +307,9 @@ export function buildDailyDigestEmail(args: {
               ? `
                 <div style="margin-top: 10px; font-size: 14px; color: #17324d;">
                   <span style="font-weight: 700;">Tratta:</span>
-                  🛫 ${escapeHtml(item.flight?.takeoffPlace ?? "?")} <span style="opacity: 0.6;"> · </span> 🛬 ${escapeHtml(item.flight?.arrivalPlace ?? "?")}${item.flight?.isWorkshop ? " <span style=\"opacity: 0.6;\"> · </span> Volo officina" : ""}
+                  ${routeDisplayPlaces(item.flight)
+                    .map((place, i, all) => `${i === 0 ? "🛫 " : i === all.length - 1 ? "🛬 " : ""}${escapeHtml(place)}`)
+                    .join(' <span style="opacity: 0.6;"> · </span> ')}${item.flight?.isWorkshop ? " <span style=\"opacity: 0.6;\"> · </span> Volo officina" : ""}
                 </div>
               `
               : "";
@@ -312,7 +323,7 @@ export function buildDailyDigestEmail(args: {
               : "";
 
             const appUrl = process.env.APP_URL || "http://localhost:3000";
-            const routeParam = [item.flight?.takeoffPlace, item.flight?.arrivalPlace].filter(Boolean).join(" - ") || item.notes || "";
+            const routeParam = routePlaces(item.flight).join(" - ") || item.notes || "";
             const briefingUrl = `${appUrl}/briefing?icao=${encodeURIComponent(routeParam)}&date=${encodeURIComponent(item.date.toISOString())}`;
 
             const forecast = forecasts?.get(item.id);
@@ -623,6 +634,12 @@ export async function runDailyChecksAndActions(now = new Date()) {
     console.error("[daily-jobs] Errore durante l'invio dei promemoria base mancante", error);
   }
 
+  try {
+    await sendFlightIdeaDigests(now);
+  } catch (error) {
+    console.error("[daily-jobs] Errore durante il riepilogo dei voli in Prossimamente", error);
+  }
+
   const todayRange = getRomeDayRange(now, 0);
   const tomorrowRange = getRomeDayRange(now, 1);
 
@@ -916,9 +933,9 @@ export function buildPreFlightWeatherEmail(args: {
 }) {
   const { flight, stationsWeather } = args;
 
-  const takeoff = flight.flight?.takeoffPlace || "?";
-  const arrival = flight.flight?.arrivalPlace || "?";
-  const routeStr = `${takeoff} ➔ ${arrival}`;
+  const routeStr = flight.flight?.intermediatePlaces?.trim()
+    ? routePlaces(flight.flight).join(" ➔ ")
+    : `${flight.flight?.takeoffPlace || "?"} ➔ ${flight.flight?.arrivalPlace || "?"}`;
   const subject = `Flight Logbook · Briefing Meteo Pre-Volo (${routeStr})`;
 
   const flightTimeStr = flight.date.toLocaleString("it-IT", {
@@ -931,7 +948,7 @@ export function buildPreFlightWeatherEmail(args: {
   }) + " LT";
 
   const appUrl = process.env.APP_URL || "http://localhost:3000";
-  const routeParam = [flight.flight?.takeoffPlace, flight.flight?.arrivalPlace].filter(Boolean).join(" - ") || flight.notes || "";
+  const routeParam = routePlaces(flight.flight).join(" - ") || flight.notes || "";
   const briefingUrl = `${appUrl}/briefing?icao=${encodeURIComponent(routeParam)}&date=${encodeURIComponent(flight.date.toISOString())}`;
 
   function formatTafTime(seconds: number) {
@@ -1225,7 +1242,8 @@ export async function checkAndSendPreFlightWeatherEmails(now = new Date()) {
   });
 
   for (const flight of flights) {
-    const jobKey = `preflight-weather-sent-${flight.id}`;
+    // L'orario è nella chiave: se il volo si sposta, il briefing riparte.
+    const jobKey = `preflight-weather-sent-${flight.id}-${flight.date.getTime()}`;
 
     const alreadySent = await prisma.dailyJobState.findUnique({
       where: { key: jobKey },
@@ -1245,9 +1263,7 @@ export async function checkAndSendPreFlightWeatherEmails(now = new Date()) {
     }
 
     const defaultBase = user.settings?.defaultBase || "LIML";
-    const routeQuery = [flight.flight?.takeoffPlace, flight.flight?.arrivalPlace]
-      .filter(Boolean)
-      .join(" - ") || flight.notes || "";
+    const routeQuery = routePlaces(flight.flight).join(" - ") || flight.notes || "";
 
     if (!routeQuery) {
       continue;

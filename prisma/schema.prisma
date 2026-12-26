@@ -42,6 +42,7 @@ model User {
   // ACARS visibile solo agli utenti abilitati (versione beta): da attivare a mano sul database.
   acarsEnabled          Boolean    @default(false)
   mapShareLinks         MapShareLink[]
+  flightIdeas           FlightIdea[]
   createdAt             DateTime   @default(now())
   updatedAt    DateTime   @updatedAt
 }
@@ -77,6 +78,7 @@ model Movement {
   amount    Decimal
   notes     String?
   flight    Flight?
+  flightIdea FlightIdea?
   isDraft   Boolean
   createdAt DateTime     @default(now())
   updatedAt DateTime     @updatedAt
@@ -251,6 +253,7 @@ model PartnershipAircraft {
   fuelPricePerLiter     Float @default(0)
 
   flights          Flight[]
+  flightIdeas      FlightIdea[]
   fuelLogs         PartnershipFuelLog[]
   reminders        PartnershipAircraftReminder[]
   maintenanceLogs  PartnershipAircraftMaintenanceLog[]
@@ -464,5 +467,35 @@ model MapPairing {
   token     String?
   createdAt DateTime @default(now())
   expiresAt DateTime
+}
+
+// Volo senza data («Prossimamente»): nessun effetto su saldo, ore o mappa finché non viene programmato.
+model FlightIdea {
+  id                    String               @id @default(cuid())
+  userId                String
+  user                  User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title                 String?
+  takeoffPlace          String
+  arrivalPlace          String
+  intermediatePlaces    String?              // Tappe separate da virgola
+  pointsJson            String               // JSON: [{name, lat, lon}] in ordine di volo, risolte alla creazione
+  outboundMinutes       Int
+  returnMinutes         Int                  @default(0) // 0 = sola andata
+  stopMinutes           Int                  @default(60)
+  weekdays              String               @default("6,7") // giorni ISO (1 = lunedì)
+  dayPart               String               @default("ANY") // ANY | MORNING | AFTERNOON
+  partnershipAircraftId String?
+  partnershipAircraft   PartnershipAircraft? @relation(fields: [partnershipAircraftId], references: [id], onDelete: SetNull)
+  notes                 String?
+  paused                Boolean              @default(false)
+  validUntil            DateTime?
+  lastEvaluatedAt       DateTime?
+  lastNotifiedAt        DateTime?
+  movementId            String?              @unique
+  movement              Movement?            @relation(fields: [movementId], references: [id], onDelete: SetNull)
+  createdAt             DateTime             @default(now())
+  updatedAt             DateTime             @updatedAt
+
+  @@index([userId])
 }
 

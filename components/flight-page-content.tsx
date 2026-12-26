@@ -27,6 +27,8 @@ type FlightPageContentProps =
   | {
       mode: "create";
       bookingId?: string;
+      /** Volo «Prossimamente» da programmare. */
+      flightIdeaId?: string;
       prefillDate?: string;
       prefillNotes?: string;
       prefillIsDraft?: boolean;
@@ -51,6 +53,13 @@ export default async function FlightPageContent(
           aircraft: true,
           partnership: true,
         },
+      })
+    : null;
+
+  // Solo un'idea dell'utente e non ancora programmata.
+  const flightIdea = (props.mode === "create" && props.flightIdeaId)
+    ? await prisma.flightIdea.findFirst({
+        where: { id: props.flightIdeaId, userId: user.id, movementId: null },
       })
     : null;
 
@@ -469,6 +478,14 @@ export default async function FlightPageContent(
         await syncFuelExpense(tx, flight.id, ownerUserId);
 
         await saveGpxFiles(tx, flight.id, gpxFiles);
+
+        // Collega il volo «Prossimamente», solo se è dell'utente e il volo è suo.
+        if (props.mode === "create" && props.flightIdeaId && ownerUserId === user.id) {
+          await tx.flightIdea.updateMany({
+            where: { id: props.flightIdeaId, userId: user.id, movementId: null },
+            data: { movementId: movement.id },
+          });
+        }
       });
     } else {
       const movementId = String(formData.get("movementId") ?? "");
@@ -653,6 +670,38 @@ export default async function FlightPageContent(
       instructorRateApplied: String(Number(settings?.instructorRatePerHour ?? 80)),
       notes: booking.notes ? `Prenotazione: ${booking.notes}` : "Volo societario prenotato",
     };
+  }
+
+  if (props.mode === "create" && flightIdea && !booking) {
+    title = "Programma volo";
+    subtitle = "Dati precompilati da «Prossimamente»: controlla e salva.";
+
+    const roundTrip = flightIdea.returnMinutes > 0;
+    const stops = flightIdea.intermediatePlaces?.split(",") ?? [];
+    // Andata e ritorno: la destinazione diventa l'ultima tappa e si rientra al decollo.
+    const places = roundTrip ? [...stops, flightIdea.arrivalPlace] : stops;
+
+    const duration = splitMinutes(flightIdea.outboundMinutes + flightIdea.returnMinutes);
+    initialValues = {
+      ...initialValues,
+      isDraft: true,
+      inputMode: "MANUAL",
+      takeoffPlace: flightIdea.takeoffPlace,
+      arrivalPlace: roundTrip ? flightIdea.takeoffPlace : flightIdea.arrivalPlace,
+      intermediatePlaces: places.join(","),
+      manualHours: String(duration.hours),
+      manualMinutes: String(duration.minutes),
+      notes: flightIdea.notes ?? "",
+    };
+
+    const companyAircraft = partnershipAircrafts.find((a) => a.id === flightIdea.partnershipAircraftId);
+    if (companyAircraft) {
+      initialValues.aircraftRegistration = companyAircraft.registration;
+      initialValues.aircraftType = companyAircraft.type;
+      initialValues.rentalRateApplied = String(
+        companyAircraft.hourlyFuelCost + companyAircraft.hourlyMaintCost + companyAircraft.hourlyEngineFund
+      );
+    }
   }
 
   if (props.mode === "edit" && movementToEdit?.flight) {

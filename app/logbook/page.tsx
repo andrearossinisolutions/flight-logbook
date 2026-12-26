@@ -395,6 +395,7 @@ export default async function DashboardPage({
 
       <div className="between dashboard-registry-header" style={{ marginBottom: 12 }}>
         <h2 style={{ margin: 0 }}>Registro movimenti</h2>
+        <Link href={"/prossimamente" as Route} className="btn secondary">🗓️ Prossimamente</Link>
       </div>
 
       <Suspense fallback={<div className="quick-actions-wrap" style={{ height: 52 }} />}>

@@ -1,5 +1,16 @@
 [
   {
+    "version": "2.0.0-rc.6",
+    "date": "2026-12-26",
+    "commits": [
+      {
+        "hash": "e870f88",
+        "date": "2026-12-26",
+        "subject": "Added upcoming flights with a weekly email of good weather days"
+      }
+    ]
+  },
+  {
     "version": "2.0.0-rc.5",
     "date": "2026-12-14",
     "commits": [
@@ -9,7 +20,7 @@
         "subject": "ACARS: coda offline degli eventi con sincronizzazione automatica"
       },
       {
-        "hash": "ce2da00",
+        "hash": "a839a7d",
         "date": "2026-12-14",
         "subject": "ACARS: stati progressivi con tratte intermedie e ciclo motore per tappa"
       }
