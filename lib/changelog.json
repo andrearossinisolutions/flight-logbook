@@ -1,7 +1,7 @@
 [
   {
     "version": "2.0.0-rc.6",
-    "date": "2026-12-26",
+    "date": "2026-12-31",
     "commits": [
       {
         "hash": "914ad79",
@@ -9,9 +9,14 @@
         "subject": "Added upcoming flights with a weekly email of good weather days"
       },
       {
-        "hash": "a0d36b1",
+        "hash": "89c9145",
         "date": "2026-12-26",
         "subject": "Moved upcoming flights into flight planning and the logbook"
+      },
+      {
+        "hash": "5ef19d4",
+        "date": "2026-12-31",
+        "subject": "Softened the carburettor icing colours and its effect on the day rating"
       }
     ]
   },

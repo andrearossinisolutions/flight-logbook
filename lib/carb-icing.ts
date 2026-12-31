@@ -28,9 +28,9 @@ export interface CarbIcingRisk {
 const RISKS: Record<CarbIcingLevel, Omit<CarbIcingRisk, "level">> = {
   low: { label: "Rischio basso nel grafico", cruise: "Basso", descent: "Basso", color: "#166534", bg: "#dcfce7", border: "1px solid #bbf7d0" },
   light: { label: "Leggero", cruise: "Leggero", descent: "Leggero", color: "#854d0e", bg: "#fef9c3", border: "1px solid #fde68a" },
-  "light-serious": { label: "Leggero (crociera) / Serio (discesa)", cruise: "Leggero", descent: "Serio", color: "#9a3412", bg: "#ffedd5", border: "1px solid #fdba74" },
-  moderate: { label: "Moderato", cruise: "Moderato", descent: "Serio", color: "#9a3412", bg: "#ffedd5", border: "1px solid #fdba74" },
-  serious: { label: "Serio", cruise: "Serio", descent: "Serio", color: "#991b1b", bg: "#fee2e2", border: "1px solid #fecaca" },
+  "light-serious": { label: "Leggero (crociera) / Serio (discesa)", cruise: "Leggero", descent: "Serio", color: "#854d0e", bg: "#fef9c3", border: "1px solid #fde68a" },
+  moderate: { label: "Moderato", cruise: "Moderato", descent: "Serio", color: "#854d0e", bg: "#fef9c3", border: "1px solid #fde68a" },
+  serious: { label: "Serio", cruise: "Serio", descent: "Serio", color: "#9a3412", bg: "#ffedd5", border: "1px solid #fdba74" },
 };
 
 function inPolygon(p: Point, poly: Point[]): boolean {
@@ -59,7 +59,7 @@ export function carbIcingRisk(tempC: number | null | undefined, dewpointC: numbe
 
 export type CarbIcingPeriod = { level: CarbIcingLevel | "nd"; start: string; end: string; cruise: string; descent: string };
 
-const MARKERS: Record<CarbIcingLevel | "nd", string> = { low: "🟢", light: "🟡", "light-serious": "🟠", moderate: "🟠", serious: "🔴", nd: "⚪" };
+const MARKERS: Record<CarbIcingLevel | "nd", string> = { low: "🟢", light: "🟡", "light-serious": "🟡", moderate: "🟡", serious: "🟠", nd: "⚪" };
 export function carbIcingMarker(level: CarbIcingLevel | "nd"): string {
   return MARKERS[level];
 }

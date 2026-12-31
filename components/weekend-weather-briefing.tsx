@@ -132,6 +132,7 @@ function DayConditionsBar({ hours }: { hours: HourCondition[] | null | undefined
             {SEVERITY_LABELS[k]}
           </span>
         ))}
+        <span style={{ color: "var(--text-muted)" }}>Il ghiaccio conta al massimo come giallo</span>
       </div>
       <button
         type="button"
@@ -347,7 +348,7 @@ export default function WeekendWeatherBriefing({
               </div>
               <div style={{ display: "flex", flexWrap: "wrap", gap: "2px 10px", fontSize: "0.68rem", marginTop: 8 }}>
                 <span>Fasce: {PERIODS.map((p) => p.label).join(" · ")}</span>
-                {["0", "1", "2", "3", "nd"].map((k) => (
+                {["0", "1", "3", "nd"].map((k) => (
                   <span key={k} style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
                     <span style={{ width: 9, height: 9, borderRadius: 2, backgroundColor: SEVERITY_COLORS[k], display: "inline-block" }} />
                     {SEVERITY_LABELS[k]}

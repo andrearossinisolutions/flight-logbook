@@ -1612,13 +1612,13 @@ function buildWeekendWeatherDigestEmail(args: {
           ${apt.icao} <span style="font-weight: normal; font-size: 12px; color: #6b7280;">(${apt.distanceKm}km)</span>
         </td>
         <td style="padding: 10px 8px; color: ${apt.weather.friday?.vfrColor ?? ""}; font-weight: bold; font-size: 13px;">
-          ${apt.weather.friday?.weatherEmoji ?? ""} ${apt.weather.friday?.vfrLabel.replace(" 🟢", "").replace(" 🟡", "").replace(" 🔴", "") ?? "N/D"}
+          ${apt.weather.friday?.weatherEmoji ?? ""} ${apt.weather.friday?.vfrLabel.replace(" 🟢", "").replace(" 🟡", "").replace(" 🟠", "").replace(" 🔴", "") ?? "N/D"}
         </td>
         <td style="padding: 10px 8px; color: ${apt.weather.saturday?.vfrColor ?? ""}; font-weight: bold; font-size: 13px;">
-          ${apt.weather.saturday?.weatherEmoji ?? ""} ${apt.weather.saturday?.vfrLabel.replace(" 🟢", "").replace(" 🟡", "").replace(" 🔴", "") ?? "N/D"}
+          ${apt.weather.saturday?.weatherEmoji ?? ""} ${apt.weather.saturday?.vfrLabel.replace(" 🟢", "").replace(" 🟡", "").replace(" 🟠", "").replace(" 🔴", "") ?? "N/D"}
         </td>
         <td style="padding: 10px 8px; color: ${apt.weather.sunday?.vfrColor ?? ""}; font-weight: bold; font-size: 13px;">
-          ${apt.weather.sunday?.weatherEmoji ?? ""} ${apt.weather.sunday?.vfrLabel.replace(" 🟢", "").replace(" 🟡", "").replace(" 🔴", "") ?? "N/D"}
+          ${apt.weather.sunday?.weatherEmoji ?? ""} ${apt.weather.sunday?.vfrLabel.replace(" 🟢", "").replace(" 🟡", "").replace(" 🟠", "").replace(" 🔴", "") ?? "N/D"}
         </td>
       </tr>
     `;
