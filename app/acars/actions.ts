@@ -12,9 +12,13 @@ import {
   flightEnRouteLiters,
   ownRefuelLiters,
   flightTimes,
+  isEngineRunningLeg,
+  legLimitError,
+  previousInstant,
   serializeLegs,
   stateOf,
   startNextLeg,
+  takeoffAgain as takeoffAgainLeg,
   undoNextLeg,
   hobbsToMinutes,
   refuelInstant,
@@ -31,7 +35,7 @@ import { nameForCoord, formatCoordLabel, type PlaceCandidate } from "@/lib/gpx-p
 import { canAccessFlightMovement } from "@/lib/flight-access";
 import { createRefuelFromFormData } from "@/lib/refuel";
 import { getOnboardStatus, getHangarStatus } from "@/lib/fuel-onboard";
-import { MAX_QUEUE_EVENTS, ValidationError, parseQueuedEvents, type AcarsErrorCode, type QueuedEvent } from "@/lib/acars-queue";
+import { MAX_QUEUE_EVENTS, ValidationError, lastRecordedRestart, parseQueuedEvents, type AcarsErrorCode, type QueuedEvent } from "@/lib/acars-queue";
 
 type SetResult =
   | { ok: true; nextReportAt: string; serverNow: string }
@@ -137,6 +141,7 @@ function legsPatch(next: AcarsData) {
     takeoffAt: d(next.takeoffAt),
     landingAt: d(next.landingAt),
     engineOff: d(next.engineOff),
+    hobbsEndMinutes: next.hobbsEndMinutes,
     fuelStartLiters: next.fuelStartLiters,
     fuelEndLiters: next.fuelEndLiters,
   };
@@ -145,6 +150,8 @@ function legsPatch(next: AcarsData) {
 /** Controlli per l'Engine Start di una nuova tratta: la tratta corrente deve essere in Parking con il carburante di arrivo. */
 function checkNewLeg(data: AcarsData, fuelStart: number | null | undefined, at: Date, ctx: Ctx): void {
   if (stateOf(data) !== "Parking") throw new ValidationError("Nuova tratta: serve prima Engine Off (Parking).");
+  const limit = legLimitError(data);
+  if (limit) throw new ValidationError(limit);
   if (data.fuelEndLiters === null) throw new ValidationError("Nuova tratta: registra prima il carburante a bordo all'atterraggio.");
   if (fuelStart === null || fuelStart === undefined) throw new ValidationError("Il carburante a bordo alla partenza è obbligatorio.");
   const aircraft = ctx.flight.partnershipAircraft;
@@ -155,9 +162,33 @@ function checkNewLeg(data: AcarsData, fuelStart: number | null | undefined, at: 
   if (data.engineOff && at.getTime() < new Date(data.engineOff).getTime()) throw new ValidationError("Motore acceso prima del motore spento della tratta precedente.");
 }
 
+/**
+ * «Take-off again»: da Landed, a motore acceso. Restituisce i dati con la nuova tratta aperta o lancia un ValidationError.
+ * `flightDate` null = online (istante del server): come per gli altri pulsanti, nessuna finestra attorno alla data del volo.
+ */
+function buildTakeoffAgain(data: AcarsData, at: Date, flightDate: Date | null, now: Date): AcarsData {
+  if (stateOf(data) !== "Landed") throw new ValidationError("Take-off again: possibile solo dopo l'atterraggio, a motore acceso.");
+  const limit = legLimitError(data);
+  if (limit) throw new ValidationError(limit);
+  const next = takeoffAgainLeg(data, at.toISOString());
+  const bad = validateInstant("takeoffAt", at, flightDate, next, now);
+  if (bad) throw new ValidationError(bad);
+  return next;
+}
+
 function checkUndoLeg(data: AcarsData): void {
   if (data.legs.length === 0) throw new ValidationError("Nessuna tratta da riaprire.");
-  if (stateOf(data) !== "Departure") throw new ValidationError("Back alla tratta precedente: possibile solo da Departure.");
+  // Dopo «Take-off again» la tratta nasce già in Enroute (motore mai spento), altrimenti in Departure.
+  const from = isEngineRunningLeg(data) ? "Enroute" : "Departure";
+  if (stateOf(data) !== from) throw new ValidationError(`Back alla tratta precedente: possibile solo da ${from}.`);
+}
+
+/** Tratta partita a motore acceso: non ha un'accensione e il decollo, che la apre, si corregge ma non si cancella. */
+function engineRunningError(data: AcarsData, kind: TimeKind, clear: boolean): string | null {
+  if (!isEngineRunningLeg(data)) return null;
+  if (kind === "engineOn" && !clear) return "In questa tratta il motore era già acceso: Engine Start non serve.";
+  if (kind === "takeoffAt" && clear) return "Il decollo di questa tratta non si cancella: usa Back per tornare all'atterraggio precedente.";
+  return null;
 }
 
 /** Engine Start di una nuova tratta (online): chiude la tratta corrente (Parking) e ne apre una. `legIndex` rende l'azione idempotente. */
@@ -176,7 +207,22 @@ export async function newLeg(movementId: string, legIndex: number, fuelStartLite
   }
 }
 
-/** Back dal Departure di una tratta successiva: la tratta precedente torna corrente (Parking). Idempotente per `legIndex`. */
+/** «Take-off again» (online): da Landed apre una nuova tratta già in volo, senza spegnere il motore. Idempotente per `legIndex`. */
+export async function takeoffAgain(movementId: string, legIndex: number): Promise<StateResult> {
+  try {
+    const ctx = await loadContext(movementId);
+    if (ctx.error !== undefined) return { ok: false, error: ctx.error, code: ctx.code };
+    const data = await toAcarsData(ctx.session);
+    if (data.legs.length > legIndex) return { ok: true, data };
+    if (data.legs.length !== legIndex) return { ok: false, error: "Tratte non allineate: ricarica la pagina." };
+    const at = new Date();
+    return { ok: true, data: await saveSession(ctx, legsPatch(buildTakeoffAgain(data, at, null, at))) };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : FAIL_MSG };
+  }
+}
+
+/** Back all'inizio di una tratta successiva: la precedente torna corrente (Parking, o Landed dopo «Take-off again»). Idempotente per `legIndex`. */
 export async function undoLeg(movementId: string, legIndex: number): Promise<StateResult> {
   try {
     const ctx = await loadContext(movementId);
@@ -204,12 +250,13 @@ export async function setTime(
     if (ctx.error !== undefined) return { ok: false, error: ctx.error, code: ctx.code };
     if (!TIME_KINDS.includes(kind)) return { ok: false, error: "Voce non valida." };
     const data = await toAcarsData(ctx.session);
+    const denied = engineRunningError(data, kind, false);
+    if (denied) return { ok: false, error: denied };
     const now = new Date();
     let at = now;
     if (mode === "typed") {
       // Istante precedente della catena (la voce corrente esclusa) per gestire la mezzanotte.
-      const idx = TIME_KINDS.indexOf(kind);
-      const prevIso = TIME_KINDS.slice(0, idx).map((k) => data[k]).filter(Boolean).pop() ?? data.legs[data.legs.length - 1]?.engineOff ?? null;
+      const prevIso = previousInstant(data, kind);
       const r = resolveTypedTime(String(hhmm ?? ""), ctx.movement.date, prevIso ? new Date(prevIso) : null, now);
       if (!r.ok) return { ok: false, error: r.error };
       at = r.at;
@@ -228,6 +275,8 @@ export async function clearTime(movementId: string, kind: TimeKind): Promise<Sta
     const ctx = await loadContext(movementId);
     if (ctx.error !== undefined) return { ok: false, error: ctx.error, code: ctx.code };
     if (!TIME_KINDS.includes(kind)) return { ok: false, error: "Voce non valida." };
+    const denied = engineRunningError(await toAcarsData(ctx.session), kind, true);
+    if (denied) return { ok: false, error: denied };
     return { ok: true, data: await saveSession(ctx, { [kind]: null }) };
   } catch {
     return { ok: false, error: FAIL_MSG };
@@ -325,11 +374,11 @@ const FUTURE_TOLERANCE_MS = 10 * 60 * 1000;
 const WINDOW_BEFORE_MS = 12 * 60 * 60 * 1000;
 const WINDOW_AFTER_MS = 36 * 60 * 60 * 1000;
 
-/** Validazione condivisa di un istante: non nel futuro (+10 min), nella finestra attorno alla data del volo, catena coerente. */
-function validateInstant(kind: TimeKind, at: Date, flightDate: Date, data: AcarsData, now: Date): string | null {
+/** Validazione condivisa di un istante: non nel futuro (+10 min), nella finestra attorno alla data del volo (se indicata), catena coerente. */
+function validateInstant(kind: TimeKind, at: Date, flightDate: Date | null, data: AcarsData, now: Date): string | null {
   if (Number.isNaN(at.getTime())) return "Orario non valido.";
   if (at.getTime() > now.getTime() + FUTURE_TOLERANCE_MS) return "L'orario non può essere nel futuro.";
-  if (at.getTime() < flightDate.getTime() - WINDOW_BEFORE_MS || at.getTime() > flightDate.getTime() + WINDOW_AFTER_MS) {
+  if (flightDate && (at.getTime() < flightDate.getTime() - WINDOW_BEFORE_MS || at.getTime() > flightDate.getTime() + WINDOW_AFTER_MS)) {
     return "L'orario è troppo lontano dalla data del volo.";
   }
   const next = { ...data, [kind]: at.toISOString() };
@@ -366,7 +415,13 @@ export async function syncAcarsEvents(movementId: string, events: unknown[]): Pr
 
     // Se una nuova tratta (o il suo annullo) viene rifiutata, tutti gli eventi seguenti dipendono da essa: invalid a cascata.
     let cascade = false;
-    for (const ev of list) {
+    const done = lastRecordedRestart(data, list);
+    for (const [i, ev] of list.entries()) {
+      // Lotto rinviato: già elaborato prima di una ripartenza registrata, riapplicarlo toccherebbe la tratta nuova.
+      if (i <= done) {
+        applied.push(ev.id);
+        continue;
+      }
       try {
         const now = new Date();
         if (cascade) throw new ValidationError("Dipende da un evento di tratta rifiutato: scegli Riprova o Elimina in ordine.");
@@ -380,6 +435,13 @@ export async function syncAcarsEvents(movementId: string, events: unknown[]): Pr
           if (Number.isNaN(at.getTime()) || at.getTime() > now.getTime() + FUTURE_TOLERANCE_MS) throw new ValidationError("L'orario non può essere nel futuro.");
           checkNewLeg(data, ev.fuelStartLiters, at, ctx);
           data = await saveSession(ctx, legsPatch(startNextLeg(data, at.toISOString(), ev.fuelStartLiters as number)));
+        } else if (ev.op === "takeoffAgain") {
+          if (data.legs.length > ev.legIndex) {
+            applied.push(ev.id);
+            continue;
+          }
+          if (data.legs.length !== ev.legIndex) throw new ValidationError("Tratte non allineate con il server.");
+          data = await saveSession(ctx, legsPatch(buildTakeoffAgain(data, new Date(ev.at), flightDate, now)));
         } else if (ev.op === "undoLeg") {
           if (data.legs.length <= ev.legIndex) {
             applied.push(ev.id);
@@ -393,7 +455,7 @@ export async function syncAcarsEvents(movementId: string, events: unknown[]): Pr
             applied.push(ev.id);
             continue;
           }
-          const bad = validateInstant(ev.kind, at, flightDate, data, now);
+          const bad = engineRunningError(data, ev.kind, false) ?? validateInstant(ev.kind, at, flightDate, data, now);
           if (bad) throw new ValidationError(bad);
           if (conflicts(ev, ev.kind, at.toISOString(), true)) {
             throw new ValidationError("Sul server risulta già un orario diverso: scegli Riprova per sovrascrivere o Elimina.");
@@ -405,6 +467,8 @@ export async function syncAcarsEvents(movementId: string, events: unknown[]): Pr
             applied.push(ev.id);
             continue;
           }
+          const denied = engineRunningError(data, ev.kind, true);
+          if (denied) throw new ValidationError(denied);
           if (conflicts(ev, ev.kind, null, true)) {
             throw new ValidationError("Sul server risulta un orario diverso da quello visto: scegli Riprova per cancellarlo o Elimina.");
           }
@@ -419,7 +483,7 @@ export async function syncAcarsEvents(movementId: string, events: unknown[]): Pr
         applied.push(ev.id);
       } catch (e) {
         if (!(e instanceof ValidationError)) throw e;
-        if (ev.op === "newLeg" || ev.op === "undoLeg") cascade = true;
+        if (ev.op === "newLeg" || ev.op === "takeoffAgain" || ev.op === "undoLeg") cascade = true;
         failed.push({ id: ev.id, code: "invalid", error: e.message });
       }
     }

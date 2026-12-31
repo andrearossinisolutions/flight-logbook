@@ -41,6 +41,11 @@ export default async function AcarsPage({ params }: { params: Promise<{ movement
   const sameBase = (place: string | null) =>
     !!place && !!user.settings?.defaultBase && place.trim().toUpperCase() === user.settings.defaultBase.trim().toUpperCase();
 
+  // Atterraggi previsti: tappe (escluse quelle di solo sorvolo) + destinazione.
+  const placeList = (v: string | null) => (v ?? "").split(",").map((s) => s.trim().toUpperCase()).filter(Boolean);
+  const overflights = placeList(flight.overflightPlaces);
+  const plannedLandings = placeList(flight.intermediatePlaces).filter((p) => !overflights.includes(p)).length + 1;
+
   const [onboard, hangar, hobbsSuggestion] = await Promise.all([
     aircraft ? getOnboardStatus(aircraft, aircraft.partnershipId) : Promise.resolve(null),
     aircraft ? getHangarStatus(aircraft.id, aircraft.partnershipId) : Promise.resolve(null),
@@ -64,6 +69,7 @@ export default async function AcarsPage({ params }: { params: Promise<{ movement
       hangarCapacityLiters={aircraft?.hangarCapacityLiters ?? null}
       priceNeeded={!!aircraft && aircraft.partnership.disableSharedFund && !flight.isWorkshop}
       instructorMinutes={flight.instructorMinutes}
+      plannedLandings={plannedLandings}
       takeoffAtBase={sameBase(flight.takeoffPlace)}
       arrivalAtBase={sameBase(flight.arrivalPlace)}
       suggestedHobbsStartMinutes={hobbsSuggestion}

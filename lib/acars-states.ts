@@ -5,7 +5,14 @@ import { formatDateTimeInput, parseRomeDateTime } from "@/lib/utils";
 
 export type TimeKind = "engineOn" | "takeoffAt" | "landingAt" | "engineOff";
 
-/** Tratta già chiusa (Parking superato da un nuovo Engine Start): orari e carburante a bordo all'inizio e all'atterraggio. */
+/** Numero massimo di tratte per volo (chiuse + corrente). */
+export const MAX_LEGS = 50;
+
+/**
+ * Tratta già chiusa: orari e carburante a bordo all'inizio e all'atterraggio. Si chiude con un nuovo Engine Start dopo il
+ * Parking oppure con «Take-off again» da Landed: in questo caso `engineOff` resta null (motore rimasto acceso) e la tratta
+ * dopo non ha né `engineOn` né carburante di partenza.
+ */
 export type Leg = {
   engineOn: string | null;
   takeoffAt: string | null;
@@ -19,6 +26,8 @@ export type Leg = {
   refuelOwnLiters: number;
   /** Rifornimento esterno alla tappa registrato DOPO l'arrivo digitato: solo spesa del socio, non consumo. */
   refuelAfterArrivalLiters: number;
+  /** Orametro di arrivo digitato a questa tappa (serve solo a ripristinarlo con Back); assente nelle tratte salvate prima. */
+  hobbsEndMinutes?: number | null;
 };
 
 /**
@@ -101,7 +110,7 @@ export function parseLegsJson(json: string | null | undefined): { legs: Leg[]; s
     const parsed = JSON.parse(json);
     const rawLegs = Array.isArray(parsed) ? parsed : parsed?.legs;
     if (!Array.isArray(rawLegs)) return empty;
-    const legs = rawLegs.slice(0, 20).flatMap((l): Leg[] => {
+    const legs = rawLegs.slice(0, MAX_LEGS).flatMap((l): Leg[] => {
       if (!l || typeof l !== "object") return [];
       const o = l as Record<string, unknown>;
       return [{
@@ -114,6 +123,7 @@ export function parseLegsJson(json: string | null | undefined): { legs: Leg[]; s
         refuelTanksLiters: nonNeg(o.refuelTanksLiters),
         refuelOwnLiters: nonNeg(o.refuelOwnLiters),
         refuelAfterArrivalLiters: nonNeg(o.refuelAfterArrivalLiters),
+        ...("hobbsEndMinutes" in o ? { hobbsEndMinutes: numOrNull(o.hobbsEndMinutes) } : {}),
       }];
     });
     return { legs, stopTanksLiters: nonNeg(parsed?.stopTanks), stopOwnLiters: nonNeg(parsed?.stopOwn), stopAfterLiters: nonNeg(parsed?.stopAfter) };
@@ -165,22 +175,44 @@ export function currentLeg(data: AcarsData): Leg {
     refuelTanksLiters: data.stopTanksLiters,
     refuelOwnLiters: data.stopOwnLiters,
     refuelAfterArrivalLiters: data.stopAfterLiters,
+    hobbsEndMinutes: data.hobbsEndMinutes,
   };
 }
 
 /** Tutte le tratte, chiuse e corrente (per riepilogo e conferma). */
 export const allLegs = (data: AcarsData): Leg[] => [...data.legs, currentLeg(data)];
 
-/** Nuovo Engine Start dopo il Parking: chiude la tratta corrente e ne apre una (solo orario di accensione e carburante di partenza). */
-export function startNextLeg(data: AcarsData, at: string, fuelStartLiters: number | null): AcarsData {
+/** Vero se la tratta corrente è partita con «Take-off again», cioè senza spegnere il motore dopo l'atterraggio precedente. */
+export function isEngineRunningLeg(data: Pick<AcarsData, "legs">): boolean {
+  const prev = data.legs[data.legs.length - 1];
+  return !!prev && prev.engineOff === null;
+}
+
+/** Messaggio se il volo ha già il massimo delle tratte, altrimenti null. */
+export function legLimitError(data: Pick<AcarsData, "legs">): string | null {
+  return data.legs.length + 1 >= MAX_LEGS ? `Massimo ${MAX_LEGS} tratte per volo: chiudi questo volo e aprine un altro.` : null;
+}
+
+const TIME_ORDER: TimeKind[] = ["engineOn", "takeoffAt", "landingAt", "engineOff"];
+
+/** Istante che precede `kind` nella catena: ultimo orario della tratta corrente, altrimenti la fine della tratta precedente. */
+export function previousInstant(data: AcarsData, kind: TimeKind): string | null {
+  const inLeg = TIME_ORDER.slice(0, TIME_ORDER.indexOf(kind)).map((k) => data[k]).filter(Boolean).pop();
+  const prev = data.legs[data.legs.length - 1];
+  return inLeg ?? prev?.engineOff ?? prev?.landingAt ?? null;
+}
+
+/** Chiude la tratta corrente e ne apre una vuota. L'orametro di arrivo passa alla tratta chiusa: quello del volo va riletto alla fine. */
+function openLeg(data: AcarsData): AcarsData {
   return {
     ...data,
     legs: [...data.legs, currentLeg(data)],
-    engineOn: at,
+    engineOn: null,
     takeoffAt: null,
     landingAt: null,
     engineOff: null,
-    fuelStartLiters,
+    hobbsEndMinutes: null,
+    fuelStartLiters: null,
     fuelEndLiters: null,
     stopTanksLiters: 0,
     stopOwnLiters: 0,
@@ -188,12 +220,22 @@ export function startNextLeg(data: AcarsData, at: string, fuelStartLiters: numbe
   };
 }
 
-/** Annulla l'ultimo Engine Start di una tratta successiva: la tratta precedente torna corrente (a Parking). */
+/** Nuovo Engine Start dopo il Parking: chiude la tratta corrente e ne apre una (solo orario di accensione e carburante di partenza). */
+export function startNextLeg(data: AcarsData, at: string, fuelStartLiters: number | null): AcarsData {
+  return { ...openLeg(data), engineOn: at, fuelStartLiters };
+}
+
+/** «Take-off again» da Landed, a motore acceso: chiude la tratta corrente senza `engineOff` e ne apre una con il solo decollo. */
+export function takeoffAgain(data: AcarsData, at: string): AcarsData {
+  return { ...openLeg(data), takeoffAt: at };
+}
+
+/** Annulla l'ultima ripartenza: la tratta precedente torna corrente (a Parking, o a Landed se il motore era rimasto acceso). */
 export function undoNextLeg(data: AcarsData): AcarsData {
   const prev = data.legs[data.legs.length - 1];
   if (!prev) return data;
-  const { refuelTanksLiters, refuelOwnLiters, refuelAfterArrivalLiters, ...times } = prev;
-  return { ...data, ...times, legs: data.legs.slice(0, -1), stopTanksLiters: refuelTanksLiters, stopOwnLiters: refuelOwnLiters, stopAfterLiters: refuelAfterArrivalLiters };
+  const { refuelTanksLiters, refuelOwnLiters, refuelAfterArrivalLiters, hobbsEndMinutes = data.hobbsEndMinutes, ...times } = prev;
+  return { ...data, ...times, hobbsEndMinutes, legs: data.legs.slice(0, -1), stopTanksLiters: refuelTanksLiters, stopOwnLiters: refuelOwnLiters, stopAfterLiters: refuelAfterArrivalLiters };
 }
 
 /** Errori di coerenza tra tratte consecutive e dentro le tratte chiuse (prefisso «Tratta N»). */
@@ -207,6 +249,12 @@ export function checkLegChain(data: AcarsData): string[] {
     const prev = legs[i - 1];
     if (prev?.engineOff && leg.engineOn && new Date(leg.engineOn).getTime() < new Date(prev.engineOff).getTime()) {
       errors.push(`Tratta ${i + 1}: motore acceso prima dello spegnimento della tratta precedente.`);
+    }
+    if (prev && !prev.engineOff && prev.landingAt) {
+      // Motore rimasto acceso: la tratta riparte dall'atterraggio precedente.
+      const landed = new Date(prev.landingAt).getTime();
+      if (leg.takeoffAt && new Date(leg.takeoffAt).getTime() < landed) errors.push(`Tratta ${i + 1}: decollo prima dell'atterraggio precedente.`);
+      if (leg.engineOff && new Date(leg.engineOff).getTime() < landed) errors.push(`Tratta ${i + 1}: motore spento prima dell'atterraggio precedente.`);
     }
   });
   return errors;
@@ -242,7 +290,8 @@ const FUTURE_TOLERANCE_MS = 10 * 60 * 1000;
 
 /**
  * Orario digitato "HH:MM" -> istante. Giorno = giorno (Roma) della data pianificata del volo;
- * se risulta prima dell'istante precedente della catena si somma un giorno (volo a cavallo della mezzanotte).
+ * se risulta prima dell'istante precedente della catena si somma un giorno (volo a cavallo della mezzanotte),
+ * salvo che cada nello stesso minuto: allora coincide con l'istante precedente.
  * Rifiuta orari oltre now + 10 minuti.
  */
 export function resolveTypedTime(
@@ -259,12 +308,15 @@ export function resolveTypedTime(
   const day = formatDateTimeInput(flightDate).slice(0, 10);
   let at = parseRomeDateTime(`${day}T${String(hh).padStart(2, "0")}:${String(mm).padStart(2, "0")}`);
   if (!at) return { ok: false, error: "Orario non valido." };
-  if (previous && at.getTime() < previous.getTime()) {
+  // Stesso minuto dell'istante precedente (che ha anche i secondi): vale l'istante precedente, non il giorno dopo.
+  const sameMinute = (d: Date) => !!previous && d.getTime() < previous.getTime() && previous.getTime() - d.getTime() < 60 * 1000;
+  if (previous && at.getTime() < previous.getTime() && !sameMinute(at)) {
     at = new Date(at.getTime() + 24 * 60 * 60 * 1000);
     if (at.getTime() - previous.getTime() > 24 * 60 * 60 * 1000) {
       return { ok: false, error: "Voli oltre le 24 ore non supportati." };
     }
   }
+  if (previous && sameMinute(at)) at = new Date(previous.getTime());
   if (at.getTime() > now.getTime() + FUTURE_TOLERANCE_MS) {
     return { ok: false, error: "L'orario non può essere nel futuro." };
   }
@@ -308,10 +360,38 @@ export type ConfirmContext = {
   instructorMinutes: number;
 };
 
+/** Ciclo motore: tratte consecutive senza spegnimento (di norma una sola), con il carburante tra accensione e spegnimento. */
+type EngineCycle = { label: string; legs: number; fuelStartLiters: number | null; fuelEndLiters: number | null; refuelLiters: number };
+
+function engineCycles(data: AcarsData): EngineCycle[] {
+  const cycles: EngineCycle[] = [];
+  let first = 1;
+  allLegs(data).forEach((l, i, legs) => {
+    const c = cycles[cycles.length - 1];
+    if (c && legs[i - 1].engineOff === null) {
+      // Ripartito a motore acceso: valgono la partenza della prima tratta e l'arrivo dell'ultima. Un rifornimento rimasto sulla
+      // tratta precedente (Engine Off annullato con Back) è carburante in più a metà ciclo, comunque sia stato registrato.
+      c.refuelLiters += legs[i - 1].refuelTanksLiters + legs[i - 1].refuelAfterArrivalLiters + l.refuelOwnLiters;
+      c.fuelEndLiters = l.fuelEndLiters;
+      c.legs++;
+      c.label = `Tratte ${first}-${i + 1}`;
+    } else {
+      first = i + 1;
+      cycles.push({ label: `Tratta ${i + 1}`, legs: 1, fuelStartLiters: l.fuelStartLiters, fuelEndLiters: l.fuelEndLiters, refuelLiters: l.refuelOwnLiters });
+    }
+  });
+  // `enRouteLiters` = rifornimenti esterni in Preflight + quelli alle tappe prima dell'arrivo (già contati sopra): il resto è
+  // il Preflight, fatto dopo aver letto il carburante di partenza, e vale per il primo ciclo.
+  const atStops = allLegs(data).reduce((s, l) => s + l.refuelOwnLiters, 0);
+  cycles[0].refuelLiters += Math.max(0, (data.enRouteLiters ?? 0) - atStops);
+  return cycles;
+}
+
 /**
  * Vero se il volo si può confermare (uscire dalla bozza); `reasons` spiega cosa manca.
- * Carburante: partenza = prima tratta, arrivo = tratta corrente (ultima). Il consumo si controlla per tratta
- * (arrivo non superiore alla partenza della tratta); con una sola tratta resta la formula di sempre con i rifornimenti.
+ * Carburante: partenza = prima tratta, arrivo = tratta corrente (ultima). Il consumo si controlla per ciclo motore
+ * (arrivo non superiore alla partenza): senza «Take-off again» ogni ciclo è una tratta. Con un solo ciclo resta la formula
+ * di sempre con i rifornimenti.
  */
 export function canConfirm(data: AcarsData, ctx: ConfirmContext): { ok: boolean; reasons: string[] } {
   const reasons: string[] = [];
@@ -319,9 +399,15 @@ export function canConfirm(data: AcarsData, ctx: ConfirmContext): { ok: boolean;
   const startFuel = multi ? data.legs[0].fuelStartLiters : data.fuelStartLiters;
   if (startFuel === null) reasons.push("Manca il carburante a bordo alla partenza.");
   if (data.fuelEndLiters === null) reasons.push("Manca il carburante a bordo all'arrivo.");
-  data.legs.forEach((l, i) => {
-    if (l.fuelStartLiters === null || l.fuelEndLiters === null) reasons.push(`Tratta ${i + 1}: manca il carburante a bordo (partenza o arrivo).`);
-  });
+  const cycles = engineCycles(data);
+  const closedCycles = cycles.slice(0, -1);
+  const lastCycle = cycles[cycles.length - 1];
+  for (const c of closedCycles) {
+    if (c.fuelStartLiters === null || c.fuelEndLiters === null) reasons.push(`${c.label}: manca il carburante a bordo (partenza o arrivo).`);
+  }
+  if (closedCycles.length > 0 && lastCycle.legs > 1 && lastCycle.fuelStartLiters === null) {
+    reasons.push(`${lastCycle.label}: manca il carburante a bordo alla partenza.`);
+  }
   if (data.hobbsStartMinutes === null) reasons.push("Manca l'orametro di partenza.");
   if (data.hobbsEndMinutes === null) reasons.push("Manca l'orametro di arrivo.");
   if (data.hobbsStartMinutes !== null && data.hobbsEndMinutes !== null) {
@@ -347,18 +433,18 @@ export function canConfirm(data: AcarsData, ctx: ConfirmContext): { ok: boolean;
       reasons.push(`Carburante in hangar: il valore massimo è ${hl}.`);
     }
   }
-  // Per tratta: consumo = partenza + rifornimenti registrati prima dell'arrivo - arrivo (quelli dopo l'arrivo non contano).
-  data.legs.forEach((l, i) => {
-    if (hasInconsistentFuel({ fuelStartLiters: l.fuelStartLiters, fuelEnRouteLiters: l.refuelOwnLiters, fuelEndLiters: l.fuelEndLiters })) {
-      reasons.push(`Tratta ${i + 1}: carburante incoerente, all'arrivo risulta più carburante che alla partenza.`);
+  // Per ciclo motore: consumo = partenza + rifornimenti registrati prima dell'arrivo - arrivo (quelli dopo l'arrivo non contano).
+  for (const c of closedCycles) {
+    if (hasInconsistentFuel({ fuelStartLiters: c.fuelStartLiters, fuelEnRouteLiters: c.refuelLiters, fuelEndLiters: c.fuelEndLiters })) {
+      reasons.push(`${c.label}: carburante incoerente, all'arrivo risulta più carburante che alla partenza.`);
     }
-  });
+  }
   if (
     hasInconsistentFuel({
-      fuelStartLiters: data.fuelStartLiters,
-      // Ultima tratta: contano solo i rifornimenti esterni registrati prima dell'arrivo (stopOwnLiters).
-      fuelEnRouteLiters: multi ? data.stopOwnLiters : data.enRouteLiters,
-      fuelEndLiters: data.fuelEndLiters,
+      fuelStartLiters: lastCycle.fuelStartLiters,
+      // Un solo ciclo: il totale del volo, che comprende già il Preflight. Più cicli: solo i rifornimenti dell'ultimo.
+      fuelEnRouteLiters: closedCycles.length > 0 ? lastCycle.refuelLiters : flightEnRouteLiters(data),
+      fuelEndLiters: lastCycle.fuelEndLiters,
     })
   ) {
     reasons.push("Carburante incoerente: all'arrivo risulta più carburante di quello disponibile.");

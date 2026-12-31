@@ -14,9 +14,14 @@
         "subject": "Moved upcoming flights into flight planning and the logbook"
       },
       {
-        "hash": "5ef19d4",
+        "hash": "fc44bd4",
         "date": "2026-12-31",
         "subject": "Softened the carburettor icing colours and its effect on the day rating"
+      },
+      {
+        "hash": "98d2681",
+        "date": "2026-12-31",
+        "subject": "Added take-off again to ACARS and kept every leg's data safe when the connection drops"
       }
     ]
   },

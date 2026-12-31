@@ -14,6 +14,7 @@ import {
   setNextReport,
   setTime,
   syncAcarsEvents,
+  takeoffAgain,
   undoLeg,
   type FinalizeResult,
   type ValuesPatch,
@@ -21,7 +22,24 @@ import {
 import AcarsGpxBlock from "@/components/acars-gpx-block";
 import { AcarsKeypad } from "@/components/acars-keypad";
 import { AcarsSheet, type SheetField } from "@/components/acars-sheet";
-import { allLegs, canConfirm, checkTimes, flightEnRouteLiters, hobbsToMinutes, ownRefuelLiters, resolveTypedTime, splitHobbs, stateOf, type AcarsData, type TimeKind } from "@/lib/acars-states";
+import {
+  allLegs,
+  canConfirm,
+  checkLegChain,
+  checkTimes,
+  flightEnRouteLiters,
+  hobbsToMinutes,
+  isEngineRunningLeg,
+  legLimitError,
+  ownRefuelLiters,
+  previousInstant,
+  resolveTypedTime,
+  splitHobbs,
+  stateOf,
+  takeoffAgain as takeoffAgainLeg,
+  type AcarsData,
+  type TimeKind,
+} from "@/lib/acars-states";
 import {
   MAX_QUEUE_EVENTS,
   applyQueue,
@@ -53,6 +71,8 @@ type Props = {
   hangarCapacityLiters: number | null;
   priceNeeded: boolean;
   instructorMinutes: number;
+  /** Atterraggi previsti dal piano: tappe (escluse quelle di solo sorvolo) più la destinazione. */
+  plannedLandings: number;
   takeoffAtBase: boolean;
   arrivalAtBase: boolean;
   suggestedHobbsStartMinutes: number | null;
@@ -157,6 +177,8 @@ export function AcarsPanel(props: Props) {
   const [confirmArmed, setConfirmArmed] = useState(false);
   const [finalResult, setFinalResult] = useState<FinalizeResult | null>(null);
   const st = stateOf(data);
+  // Tratta aperta con «Take-off again»: senza Engine Start, il Back dall'Enroute torna al Landed precedente.
+  const engineRunning = isEngineRunningLeg(data);
   const [backArmed, setBackArmed] = useState(false);
   const [editTimes, setEditTimes] = useState(false);
   const [tanksArmed, setTanksArmed] = useState(false);
@@ -513,18 +535,19 @@ export function AcarsPanel(props: Props) {
   };
   const doEvent = (build: Step["build"], online: Step["online"], onOk?: () => void) => doEvents([{ build, online }], onOk);
 
+  // Orario di un tocco: si prende quando si crea lo Step (uno nuovo a ogni tocco), non in `build`, che senza rete gira solo
+  // dopo l'attesa della richiesta fallita.
   const nowIso = () => new Date(Date.now() + offsetRef.current).toISOString();
-  const timeNow = (kind: TimeKind) =>
-    doEvent(
-      () => ({ op: "time", kind, at: nowIso() }),
-      () => setTime(movementId, kind, "now")
-    );
+  const timeNowStep = (kind: TimeKind): Step => {
+    const at = nowIso();
+    return { build: () => ({ op: "time", kind, at }), online: () => setTime(movementId, kind, "now") };
+  };
+  const timeNow = (kind: TimeKind) => doEvents([timeNowStep(kind)]);
   const timeTyped = (kind: TimeKind, hhmm: string, onOk: () => void) =>
     doEvent(
       () => {
         // Stessa risoluzione del server (giorno del volo, mezzanotte, non nel futuro), ma sul dispositivo.
-        const order: TimeKind[] = ["engineOn", "takeoffAt", "landingAt", "engineOff"];
-        const prevIso = order.slice(0, order.indexOf(kind)).map((k) => data[k]).filter(Boolean).pop() ?? data.legs[data.legs.length - 1]?.engineOff ?? null;
+        const prevIso = previousInstant(data, kind);
         const r = resolveTypedTime(String(hhmm ?? ""), new Date(flightDateIso), prevIso ? new Date(prevIso) : null, new Date(Date.now() + offsetRef.current));
         return r.ok ? { op: "time", kind, at: r.at.toISOString() } : r.error;
       },
@@ -545,18 +568,25 @@ export function AcarsPanel(props: Props) {
     online: () => saveValues(movementId, patch, start),
   });
   const valuesEvent = (patch: ValuesPatch, start: boolean, onOk?: () => void) => doEvents([valuesStep(patch, start)], onOk);
-  const timeNowStep = (kind: TimeKind): Step => ({
-    build: () => ({ op: "time", kind, at: nowIso() }),
-    online: () => setTime(movementId, kind, "now"),
-  });
   const newLegStep = (fuel: number | null): Step => {
     const legIndex = data.legs.length;
+    const at = nowIso();
     return {
-      build: () => (fuel === null ? "Il carburante a bordo alla partenza è obbligatorio." : { op: "newLeg", legIndex, at: nowIso(), fuelStartLiters: fuel }),
+      build: () =>
+        legLimitError(data) ?? (fuel === null ? "Il carburante a bordo alla partenza è obbligatorio." : { op: "newLeg", legIndex, at, fuelStartLiters: fuel }),
       online: () => newLeg(movementId, legIndex, fuel),
     };
   };
-  // Back (doppio tocco, 4 s): cancella l'ultimo orario della tratta; da Departure di una tratta successiva riapre la precedente.
+  // Ridecollo a motore acceso (touch and go, stop and go): un tocco, nessun dato da inserire.
+  const takeoffAgainNow = () => {
+    const legIndex = data.legs.length;
+    const at = nowIso();
+    doEvent(
+      () => legLimitError(data) ?? checkLegChain(takeoffAgainLeg(data, at))[0] ?? { op: "takeoffAgain", legIndex, at },
+      () => takeoffAgain(movementId, legIndex)
+    );
+  };
+  // Back (doppio tocco, 4 s): cancella l'ultimo orario della tratta; dall'inizio di una tratta successiva riapre la precedente.
   const goBack = () => {
     const kind = BACK_KIND[st];
     if (!kind) return;
@@ -565,7 +595,7 @@ export function AcarsPanel(props: Props) {
       return;
     }
     setBackArmed(false);
-    if (st === "Departure" && data.legs.length > 0) {
+    if (data.legs.length > 0 && st === (engineRunning ? "Enroute" : "Departure")) {
       const legIndex = data.legs.length - 1;
       doEvent(() => ({ op: "undoLeg", legIndex }), () => undoLeg(movementId, legIndex));
     } else {
@@ -733,19 +763,28 @@ export function AcarsPanel(props: Props) {
   });
   const timeWarnings = checkTimes(data).warnings;
   const legsAll = allLegs(data);
+  const landings = legsAll.filter((l) => l.landingAt).length;
+  // Orari di una tratta nel riepilogo: dove il motore non è stato spento tra una tratta e l'altra lo si dice.
+  const legTimes = (i: number) => {
+    const l = legsAll[i];
+    const on = i > 0 && legsAll[i - 1].engineOff === null ? "motore acceso" : romeHm(l.engineOn) || "—";
+    const off = i < legsAll.length - 1 && l.engineOff === null ? "motore acceso" : romeHm(l.engineOff) || "—";
+    return [on, romeHm(l.takeoffAt) || "—", romeHm(l.landingAt) || "—", off].join(" · ");
+  };
   // Consumo del volo: primo carburante di partenza + rifornimenti (esterni e da taniche alle tappe) - ultimo di arrivo = somma per tratta.
   const burn = realBurnLiters({ fuelStartLiters: legsAll[0].fuelStartLiters, fuelEnRouteLiters: flightEnRouteLiters(data), fuelEndLiters: data.fuelEndLiters });
   const durationMin = data.hobbsStartMinutes !== null && data.hobbsEndMinutes !== null ? data.hobbsEndMinutes - data.hobbsStartMinutes : null;
 
   // Cosa è ancora in attesa (solo eventi senza errore definitivo), per l'icona accanto ai valori.
   const waiting = queue.filter((e) => !e.error);
-  const waitingKinds = new Set(waiting.flatMap((e) => (e.op === "values" || e.op === "newLeg" || e.op === "undoLeg" ? [] : [e.kind])));
-  const waitingLeg = waiting.some((e) => e.op === "newLeg" || e.op === "undoLeg");
+  const waitingKinds = new Set(waiting.flatMap((e) => (e.op === "time" || e.op === "clearTime" ? [e.kind] : [])));
+  const waitingLeg = waiting.some((e) => e.op === "newLeg" || e.op === "takeoffAgain" || e.op === "undoLeg");
   const waitingStart = waiting.some((e) => e.op === "values" && (e.start || "fuelStartLiters" in e.patch || "fuelHangarStartLiters" in e.patch || "hobbsStart" in e.patch));
   const waitingEnd = waiting.some((e) => e.op === "values" && ("fuelEndLiters" in e.patch || "fuelHangarEndLiters" in e.patch || "hobbsEnd" in e.patch));
   const eventLabel = (e: QueuedEvent) => {
     if (e.op === "values") return e.start ? "Avvio volo" : "Carburante e orametro";
     if (e.op === "newLeg") return `Engine Start (leg ${e.legIndex + 2})`;
+    if (e.op === "takeoffAgain") return `Take-off again (leg ${e.legIndex + 2}) ${romeHm(e.at)}`;
     if (e.op === "undoLeg") return `Back to leg ${e.legIndex + 1}`;
     const row = TIME_ROWS.find((r) => r.kind === e.kind)?.label ?? "Orario";
     return e.op === "clearTime" ? `${row} (cancellazione)` : `${row} ${romeHm(e.at)}`;
@@ -856,7 +895,7 @@ export function AcarsPanel(props: Props) {
                 <li key={i} className="acars-summary-leg">
                   <span>{legsAll.length > 1 ? `Leg ${i + 1}` : "Tratta"}</span>
                   <b>
-                    {[l.engineOn, l.takeoffAt, l.landingAt, l.engineOff].map((t) => romeHm(t) || "—").join(" · ")}
+                    {legTimes(i)}
                     {" | "}
                     {fmtL(l.fuelStartLiters)} → {fmtL(i < data.legs.length ? l.fuelEndLiters : data.fuelEndLiters)}
                     {l.refuelTanksLiters > 0 ? ` | taniche ${l.refuelTanksLiters} L` : ""}
@@ -865,6 +904,7 @@ export function AcarsPanel(props: Props) {
                   </b>
                 </li>
               ))}
+              <li><span>Atterraggi</span><b>{landings}</b></li>
               <li><span>Rifornimento senza taniche</span><b>{fmtL(ownRefuelLiters(data) > 0 ? ownRefuelLiters(data) : null)}{data.enRoutePricePaid ? ` (${data.enRoutePricePaid.toFixed(2)} euro)` : ""}</b></li>
               {isCompany ? (
                 <>
@@ -899,6 +939,12 @@ export function AcarsPanel(props: Props) {
                 Prima di confermare servono la connessione e la sincronizzazione di tutti gli eventi ({queue.length} in coda).
               </div>
             ) : null}
+            {/* Qui e non a volo chiuso: dopo la conferma la pagina può passare subito al logbook. */}
+            {landings > 0 && landings !== props.plannedLandings ? (
+              <div className="acars-warning">
+                Atterraggi registrati {landings}, previsti {props.plannedLandings}: dopo la conferma aggiorna tappe e destinazione dal logbook.
+              </div>
+            ) : null}
             <div className="acars-summary-actions">
               <button type="button" className="acars-quick" disabled={pending || queue.length > 0} onClick={doFinalize}>
                 {confirmArmed ? "Tocca ancora per confermare" : "Confirm and close"}
@@ -911,7 +957,7 @@ export function AcarsPanel(props: Props) {
         ) : editTimes ? (
           <div className="acars-edit-times">
             <h2>Edit times{data.legs.length > 0 ? ` (leg ${data.legs.length + 1})` : ""}</h2>
-            {TIME_ROWS.map((r) => (
+            {TIME_ROWS.filter((r) => !(engineRunning && r.kind === "engineOn")).map((r) => (
               <div key={r.kind} className="acars-row">
                 <button type="button" className="acars-row-main" onClick={() => openSheet({ type: "time", kind: r.kind })}>
                   <span>{r.label}</span>
@@ -944,6 +990,11 @@ export function AcarsPanel(props: Props) {
             {NEXT_ACTION[st] ? (
               <button type="button" className="acars-big acars-big-primary" disabled={pending} onClick={() => timeNow(NEXT_ACTION[st]!.kind)}>
                 {NEXT_ACTION[st]!.label}
+              </button>
+            ) : null}
+            {st === "Landed" ? (
+              <button type="button" className="acars-big" disabled={pending} onClick={takeoffAgainNow}>
+                Take-off again
               </button>
             ) : null}
             {st === "Parking" ? (

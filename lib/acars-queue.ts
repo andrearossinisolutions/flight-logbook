@@ -1,5 +1,5 @@
 // Coda offline degli eventi ACARS (localStorage, una per volo). Logica pura: nessuna dipendenza da React o dal db.
-import { hobbsToMinutes, startNextLeg, undoNextLeg, type AcarsData, type TimeKind } from "@/lib/acars-states";
+import { allLegs, hobbsToMinutes, startNextLeg, takeoffAgain, undoNextLeg, type AcarsData, type TimeKind } from "@/lib/acars-states";
 import type { ValuesPatch } from "@/app/acars/actions";
 
 export type AcarsErrorCode = "network" | "auth" | "invalid";
@@ -35,7 +35,9 @@ export type QueuedEvent = Base &
     | { op: "values"; patch: ValuesPatch; start: boolean }
     /** Engine Start di una nuova tratta: `legIndex` = numero di tratte chiuse prima dell'evento (idempotente). */
     | { op: "newLeg"; legIndex: number; at: string; fuelStartLiters: number | null }
-    /** Back dal Departure di una tratta successiva: riapre la tratta `legIndex` (= numero di tratte chiuse meno uno). */
+    /** «Take-off again» da Landed, a motore acceso: stesso `legIndex` idempotente di `newLeg`, senza carburante. */
+    | { op: "takeoffAgain"; legIndex: number; at: string }
+    /** Back dal Departure di una tratta successiva (o dall'Enroute dopo «Take-off again»): riapre la tratta `legIndex` (= numero di tratte chiuse meno uno). */
     | { op: "undoLeg"; legIndex: number }
   );
 
@@ -44,7 +46,7 @@ export type EventSpec = QueuedEvent extends infer E ? (E extends unknown ? Omit<
 
 /** Valori attuali (vista) dei campi toccati da un evento: il «valore base» per il controllo di conflitto. */
 export function expectedFor(spec: EventSpec, view: AcarsData): ExpectedValues {
-  if (spec.op === "newLeg" || spec.op === "undoLeg") return { legs: view.legs.length };
+  if (spec.op === "newLeg" || spec.op === "takeoffAgain" || spec.op === "undoLeg") return { legs: view.legs.length };
   if (spec.op !== "values") return { [spec.kind]: view[spec.kind] };
   const out: ExpectedValues = {};
   for (const k of LITER_KEYS) if (k in spec.patch) out[k] = view[k];
@@ -56,6 +58,8 @@ export function expectedFor(spec: EventSpec, view: AcarsData): ExpectedValues {
 const KINDS: TimeKind[] = ["engineOn", "takeoffAt", "landingAt", "engineOff"];
 const queueKey = (movementId: string) => `acars-queue-${movementId}`;
 
+// Nessun tetto qui: oltre MAX_LEGS l'evento arriva al server, che lo rifiuta con un errore visibile invece di sparire.
+const isLegIndex = (v: unknown): v is number => Number.isSafeInteger(v) && (v as number) >= 0;
 const isIso = (v: unknown): v is string => typeof v === "string" && !Number.isNaN(new Date(v).getTime());
 
 /** Scarta tutto ciò che non ha la forma attesa (JSON corrotto, versioni vecchie, input ostile lato server). */
@@ -80,10 +84,12 @@ export function parseQueuedEvents(raw: unknown): QueuedEvent[] {
       out.push({ ...base, op: "time", kind: o.kind as TimeKind, at: o.at });
     } else if (o.op === "clearTime" && KINDS.includes(o.kind as TimeKind)) {
       out.push({ ...base, op: "clearTime", kind: o.kind as TimeKind });
-    } else if (o.op === "newLeg" && Number.isInteger(o.legIndex) && (o.legIndex as number) >= 0 && (o.legIndex as number) < 20 && isIso(o.at)) {
-      out.push({ ...base, op: "newLeg", legIndex: o.legIndex as number, at: o.at, fuelStartLiters: typeof o.fuelStartLiters === "number" ? o.fuelStartLiters : null });
-    } else if (o.op === "undoLeg" && Number.isInteger(o.legIndex) && (o.legIndex as number) >= 0 && (o.legIndex as number) < 20) {
-      out.push({ ...base, op: "undoLeg", legIndex: o.legIndex as number });
+    } else if (o.op === "newLeg" && isLegIndex(o.legIndex) && isIso(o.at)) {
+      out.push({ ...base, op: "newLeg", legIndex: o.legIndex, at: o.at, fuelStartLiters: typeof o.fuelStartLiters === "number" ? o.fuelStartLiters : null });
+    } else if (o.op === "takeoffAgain" && isLegIndex(o.legIndex) && isIso(o.at)) {
+      out.push({ ...base, op: "takeoffAgain", legIndex: o.legIndex, at: o.at });
+    } else if (o.op === "undoLeg" && isLegIndex(o.legIndex)) {
+      out.push({ ...base, op: "undoLeg", legIndex: o.legIndex });
     } else if (o.op === "values" && o.patch && typeof o.patch === "object" && !Array.isArray(o.patch)) {
       out.push({ ...base, op: "values", patch: pickPatch(o.patch as Record<string, unknown>), start: o.start === true });
     }
@@ -145,6 +151,8 @@ export function applyQueue(serverData: AcarsData, events: QueuedEvent[]): AcarsD
     if (ev.error) continue;
     if (ev.op === "newLeg") {
       if (d.legs.length === ev.legIndex) d = startNextLeg(d, ev.at, ev.fuelStartLiters);
+    } else if (ev.op === "takeoffAgain") {
+      if (d.legs.length === ev.legIndex) d = takeoffAgain(d, ev.at);
     } else if (ev.op === "undoLeg") {
       if (d.legs.length > ev.legIndex) d = undoNextLeg(d);
     } else if (ev.op === "time") d[ev.kind] = ev.at;
@@ -158,6 +166,31 @@ export function applyQueue(serverData: AcarsData, events: QueuedEvent[]): AcarsD
     }
   }
   return d;
+}
+
+/**
+ * Lotto rinviato dopo una risposta persa: indice dell'ultima ripartenza (`newLeg` / `takeoffAgain`) che il server ha già
+ * registrato, -1 se nessuna. Il server elabora in ordine, quindi fino a lì tutto è già stato elaborato e non va rifatto:
+ * finirebbe sulla tratta sbagliata. Il numero di tratte non basta come prova (le può aver aperte un altro dispositivo, o
+ * possono essere precedenti a un Back in coda): l'orario di apertura della tratta sul server deve venire da questo lotto,
+ * cioè dalla ripartenza stessa o da una sua correzione successiva.
+ */
+export function lastRecordedRestart(serverData: AcarsData, events: QueuedEvent[]): number {
+  const legs = allLegs(serverData);
+  for (let i = events.length - 1; i >= 0; i--) {
+    const ev = events[i];
+    if (ev.op !== "newLeg" && ev.op !== "takeoffAgain") continue;
+    const kind: TimeKind = ev.op === "newLeg" ? "engineOn" : "takeoffAt";
+    const opened = legs[ev.legIndex + 1]?.[kind];
+    if (!opened) continue;
+    const candidates = [ev.at];
+    for (const next of events.slice(i + 1)) {
+      if (next.op === "newLeg" || next.op === "takeoffAgain" || next.op === "undoLeg") break;
+      if (next.op === "time" && next.kind === kind) candidates.push(next.at);
+    }
+    if (candidates.some((at) => new Date(at).getTime() === new Date(opened).getTime())) return i;
+  }
+  return -1;
 }
 
 /** Eventi ancora da inviare (senza errore definitivo). */
